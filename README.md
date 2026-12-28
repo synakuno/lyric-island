@@ -10,7 +10,7 @@
 ![Platform](https://img.shields.io/badge/Windows-10%20%2F%2011-0969da?style=flat-square)
 ![License](https://img.shields.io/badge/License-GPL--3.0-2ea44f?style=flat-square)
 
-[🇬🇧 English](#english) · [🇪🇸 Español](#espanol) · [⬇️ Download / Descargar](https://github.com/synakuno/lyric-island/releases/latest)
+[🇬🇧 English](#english) · [🇪🇸 Español](#espanol) · [⬇️ Download / Descargar](https://github.com/synakuno/lyric-island/releases/latest) · [📱 Android](#android)
 
 </div>
 
@@ -50,6 +50,27 @@ Lyric Island shows the lyrics of whatever is playing in a floating island that i
 | ![Controls](docs/en/controls.png) | ![Settings](docs/en/settings.png) |
 
 <sub>Screenshots rendered with the island's own drawing engine. Fonts may differ on your computer.</sub>
+
+<a name="android"></a>
+
+### 📱 Want to use it on Android?
+
+<div align="center">
+
+<a href="https://github.com/synakuno/AirLyrics-Plus"><img src="https://raw.githubusercontent.com/synakuno/AirLyrics-Plus/main/docs/plus/demo-card-en.gif" width="480" alt="The AirLyrics+ card on Android, with a duet, playback controls, and a swipe that puts it away" /></a>
+
+</div>
+
+**[AirLyrics+](https://github.com/synakuno/AirLyrics-Plus)** brings the island to your phone. It is an unofficial edition of [AirLyrics](https://github.com/AirLyrics/AirLyrics), the floating lyrics app by AndSi-327, with a card based on Lyric Island:
+
+- **The same karaoke** over any app: lift, glow, duets, second voices, romaji, and translation.
+- **Touch controls:** tap to pause, change song, or seek, and swipe up to put the card away.
+- **Lyrics on the lock screen**, also in the Samsung Now Bar.
+- **Classic mode**, with the original AirLyrics floating window and its fonts, colors, and animations.
+
+It finds the lyrics by itself, so it needs neither BetterLyrics nor a computer. It is free, open source, and works on Android 8.0 or later with a 64-bit ARM processor.
+
+[⬇️ Download AirLyrics+](https://github.com/synakuno/AirLyrics-Plus/releases/latest) · [See everything it includes](https://github.com/synakuno/AirLyrics-Plus#english)
 
 ### 📥 Installation
 
@@ -122,6 +143,27 @@ Lyric Island muestra la letra de lo que suena en una isla flotante, siempre visi
 | ![Controles](docs/es/controls.png) | ![Ajustes](docs/es/settings.png) |
 
 <sub>Capturas generadas con el propio motor de dibujo de la isla. En tu equipo, la fuente puede variar.</sub>
+
+<a name="android-es"></a>
+
+### 📱 ¿Quieres usarlo en Android?
+
+<div align="center">
+
+<a href="https://github.com/synakuno/AirLyrics-Plus"><img src="https://raw.githubusercontent.com/synakuno/AirLyrics-Plus/main/docs/plus/demo-card-es.gif" width="480" alt="La tarjeta de AirLyrics+ en Android, con un dúo, los controles de reproducción y un gesto que la recoge" /></a>
+
+</div>
+
+**[AirLyrics+](https://github.com/synakuno/AirLyrics-Plus)** lleva la isla al móvil. Es una edición no oficial de [AirLyrics](https://github.com/AirLyrics/AirLyrics), la app de letras flotantes de AndSi-327, con una tarjeta basada en Lyric Island:
+
+- **El mismo karaoke** encima de cualquier app: elevación, brillo, dúos, segundas voces, romaji y traducción.
+- **Controles táctiles:** toca para pausar, cambiar de canción o saltar a otro punto, y desliza hacia arriba para recoger la tarjeta.
+- **Letra en la pantalla de bloqueo**, también en la Now Bar de Samsung.
+- **Modo clásico**, con la ventana flotante del AirLyrics original y sus fuentes, colores y animaciones.
+
+Busca la letra por su cuenta, así que no necesita BetterLyrics ni un ordenador. Es gratis, de código abierto y funciona en Android 8.0 o posterior con procesador ARM de 64 bits.
+
+[⬇️ Descargar AirLyrics+](https://github.com/synakuno/AirLyrics-Plus/releases/latest) · [Ver todo lo que incluye](https://github.com/synakuno/AirLyrics-Plus#espanol)
 
 ### 📥 Instalación
 
