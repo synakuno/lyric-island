@@ -37,52 +37,61 @@ public sealed class HostBridge(SynchronizationContext? ui, Action<string> info, 
     public string SyncInfo { get; private set; } = "";
 
     private PreciseClock? _clock;
-    private double _effective, _learned = double.NaN;
+    private double _effective;
+    private readonly Anchor _anchor = new();
+    private bool _anchored;
     private bool _locked, _wasPlaying;
 
     public void Dispose() => _clock?.Dispose();
 
-    // Mezcla el reloj de BetterLyrics (disponible siempre, impreciso) con el contador de Apple Music (exacto si su ventana es visible).
-    private void Fuse(double fallback, bool apple, bool songChanged, double elapsed)
+    // «reported» es la posición que lleva BetterLyrics y «playerOffset», el desfase que el usuario tiene puesto en BetterLyrics.
+    // Sin sincronía precisa la isla va exactamente con esa suma, igual que las ventanas de BetterLyrics.
+    private void Fuse(double reported, double playerOffset, bool apple, bool songChanged, double elapsed)
     {
-        if (Precise && apple) _clock ??= new PreciseClock(info);
+        var precise = Precise && apple;
+        if (precise) _clock ??= new PreciseClock(info);
         if (_clock != null)
         {
-            _clock.Active = Precise && apple && Playing;
+            _clock.Active = precise && Playing;
             _clock.Duration = Duration;
             if (songChanged || Playing != _wasPlaying) _clock.Reset();
         }
-        if (songChanged) _locked = false;
+        if (songChanged) _anchored = false;
+        if (songChanged || !precise) _locked = false;
         _wasPlaying = Playing;
         if (Playing) _effective += elapsed;
 
-        double offset = 0, error = 0;
-        if (Precise && apple && Playing && _clock != null && _clock.TryGet(out offset, out error, out var count))
+        var estimate = reported + playerOffset;
+        if (precise && Playing && _clock != null && _clock.TryGet(out var offset, out var error, out var count))
         {
-            var target = PreciseClock.Now + offset;
-            var difference = target - _effective;
-            // Las correcciones pequeñas se reparten en el tiempo para que no se vean saltos.
-            if (Math.Abs(difference) > 600) _effective = target;
-            else _effective += difference * (1 - Math.Exp(-elapsed / 250));
-            if (count >= 3)
+            // El contador de Apple Music es regular, pero va por detrás del sonido: cuánto, lo dice el reloj de BetterLyrics.
+            var counter = PreciseClock.Now + offset;
+            if (!_anchored && count >= 3 && !_seeked) _anchored = _anchor.Add(reported - counter);
+            var target = counter + _anchor.Value + playerOffset;
+            if (count >= 3 && _anchor.Count > 0 && Math.Abs(target - estimate) < 2500)
             {
-                var lag = target - fallback;
-                if (Math.Abs(lag) < 2500) _learned = double.IsNaN(_learned) ? lag : _learned + (lag - _learned) * 0.002;
+                var difference = target - _effective;
+                // Las correcciones pequeñas se reparten en el tiempo para que no se vean saltos.
+                if (Math.Abs(difference) > 600) _effective = target;
+                else _effective += difference * (1 - Math.Exp(-elapsed / 250));
+                _locked = true;
+                SyncInfo = $"{Lang.T("sync")}: Apple Music, ±{Math.Ceiling(error / 5) * 5:0} ms";
+                return;
             }
-            _locked = true;
-            SyncInfo = $"{Lang.T("sync")}: " + (count < 3 ? Lang.T("sync.adjusting") : $"Apple Music, ±{Math.Ceiling(error / 5) * 5:0} ms");
+            if (!_locked) _effective = estimate;
+            SyncInfo = $"{Lang.T("sync")}: {Lang.T("sync.adjusting")}";
             return;
         }
 
         // Sin la ventana a la vista se sigue contando desde la última medida buena; solo se corrige si hubo un salto claro.
-        var estimate = fallback + (apple && !double.IsNaN(_learned) ? _learned : 0);
         if (!_locked || Math.Abs(estimate - _effective) > 1800)
         {
             _effective = estimate;
             _locked = false;
         }
-        SyncInfo = $"{Lang.T("sync")}: " + (_locked ? Lang.T("sync.held") : apple && Precise ? Lang.T("sync.rough") : "BetterLyrics");
+        SyncInfo = $"{Lang.T("sync")}: " + (_locked ? Lang.T("sync.held") : precise ? Lang.T("sync.rough") : "BetterLyrics");
     }
+
     public double Duration { get; private set; }
 
     public void Command(string method) => Call(method, []);
@@ -113,11 +122,14 @@ public sealed class HostBridge(SynchronizationContext? ui, Action<string> info, 
 
     private long _seekUntil;
     private int _seekId;
-    private bool _apple;
+    private bool _apple, _seeked;
 
     public void Seek(double ms)
     {
-        _position = _effective = ms;
+        // «ms» es el punto elegido en la barra: los desfases se suman después, como en BetterLyrics.
+        _position = ms;
+        _effective = ms + _playerOffset;
+        _seeked = true;
         _clock?.Reset();
         if (!_apple)
         {
@@ -168,7 +180,7 @@ public sealed class HostBridge(SynchronizationContext? ui, Action<string> info, 
         Volatile.Write(ref _seekUntil, 0);
         if (now < until) return false; // ya coinciden
         // No ha llegado a moverse: se vuelve a donde va de verdad la canción.
-        _seekFailed = _locked = false;
+        _seekFailed = _locked = _seeked = false;
         _snaps = 1;
         _hostPosition = double.NaN;
         _clock?.Reset();
@@ -241,7 +253,9 @@ public sealed class HostBridge(SynchronizationContext? ui, Action<string> info, 
         var result = Get(service, "CurrentLyricsSearchResult");
         var data = Get(service, "CurrentLyricsData");
         var changed = !ReferenceEquals(info, _lastInfo) || title != _lastTitle || artist != _lastArtist;
-        if (changed) { _snaps = 3; _hostPosition = double.NaN; _seekUntil = 0; _seekFailed = false; _seekId++; }
+        var first = _tick == 0;
+        var newSong = title != _lastTitle || artist != _lastArtist;
+        if (changed) { _seekUntil = 0; _seekFailed = _seeked = false; _seekId++; }
         if (changed || !ReferenceEquals(result, _lastResult) || !ReferenceEquals(data, _lastData))
         {
             (_lastInfo, _lastTitle, _lastArtist, _lastResult, _lastData) = (info, title, artist, result, data);
@@ -265,6 +279,14 @@ public sealed class HostBridge(SynchronizationContext? ui, Action<string> info, 
         if (Playing && _tick != 0) _position += (now - _tick) * 1000.0 / Stopwatch.Frequency;
         _tick = now;
         var host = ((TimeSpan)Get(service, "CurrentPosition")!).TotalMilliseconds;
+        // Igual que las ventanas de BetterLyrics: cada canción empieza en cero y solo cuentan las posiciones que lleguen después.
+        if (first) _snaps = 1;
+        else if (changed)
+        {
+            _hostPosition = host;
+            _snaps = newSong ? 0 : 1;
+            if (newSong) _position = 0;
+        }
         _apple = Str(info, "PlayerId").Contains("AppleMusic", StringComparison.OrdinalIgnoreCase);
         if (!Seeking(host + _playerOffset, now) && host != _hostPosition)
         {
@@ -273,7 +295,7 @@ public sealed class HostBridge(SynchronizationContext? ui, Action<string> info, 
             if (_snaps > 0) _snaps--;
             _hostPosition = host;
         }
-        Fuse(_position + _playerOffset, _apple, changed, elapsed);
+        Fuse(_position, _playerOffset, _apple, changed, elapsed);
     }
 
     private double SongOffset(object? info, object? result)
@@ -346,4 +368,27 @@ public sealed class HostBridge(SynchronizationContext? ui, Action<string> info, 
 
     private static string Str(object? o, string name) => Get(o, name) as string ?? "";
     private static double Num(object? o, string name) => Get(o, name) is { } v ? Convert.ToDouble(v) : 0;
+}
+
+/// <summary>
+/// Retraso del contador de Apple Music respecto al reloj de BetterLyrics. Se toma una medida por canción y vale la mediana:
+/// en la primera la isla va igual que BetterLyrics, y las siguientes quitan lo que ese reloj baila de una canción a otra.
+/// </summary>
+public sealed class Anchor
+{
+    private readonly Queue<double> _songs = new();
+
+    public int Count => _songs.Count;
+    public double Value { get; private set; }
+
+    /// <summary>Devuelve si la medida es creíble.</summary>
+    public bool Add(double lag)
+    {
+        if (!double.IsFinite(lag) || Math.Abs(lag) > 4000) return false;
+        _songs.Enqueue(lag);
+        if (_songs.Count > 9) _songs.Dequeue();
+        var sorted = _songs.Order().ToArray();
+        Value = (sorted[(sorted.Length - 1) / 2] + sorted[sorted.Length / 2]) / 2;
+        return true;
+    }
 }
