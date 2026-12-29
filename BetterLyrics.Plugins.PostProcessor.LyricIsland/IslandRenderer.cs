@@ -17,7 +17,7 @@ public enum Hit
 {
     None, Body, Previous, Play, Next, Bar, More,
     Romaji, Translation, Lift, Glow, Notch, Pill, HidePaused, SizeDown, SizeUp, SyncDown, SyncUp, Done, Voices, HideUnsung, Search,
-    Mini, Backdrop, Silence, Fold, App, Scope, ApplyOffset
+    Mini, Backdrop, Silence, Fold, App, ScopeSong, ScopeAll, ApplyOffset
 }
 
 /// <summary>Estado de la isla abierta.</summary>
@@ -707,6 +707,7 @@ public sealed unsafe class IslandRenderer : IDisposable
         Button(Hit.Play, cx, 20);
         Button(Hit.Next, cx + 62 * px, 17);
         Button(Hit.More, right - 14 * px, 14);
+        Button(Hit.Fold, left + 14 * px, 14);
 
         void Target(Hit hit, RectF area)
         {
@@ -742,24 +743,23 @@ public sealed unsafe class IslandRenderer : IDisposable
                 f = Font(text, 13 * px * Math.Max(0.6f, room / m.W * 0.98f), o, Lang.Code == "ja", false);
                 return (f, Measure(text, f.Font));
             }
+            float four = (right - left - gap * 3) / 4, half = four * 2 + gap;
             void Stepper(string label, string value, Hit down, Hit up)
             {
-                var (small, box) = Fit(label, 70 * px);
+                var (small, box) = Fit(label, 62 * px);
                 Text(label, left, right, row + (28 * px - box.H) / 2, small.Size, false, 180);
-                x = left + 78 * px;
-                Chip(down, "−", false, 34 * px);
-                Center(value, x - gap, 82 * px, row, 28 * px, 0xFFFFFF);
-                x += 82 * px - gap;
-                Chip(up, "+", false, 34 * px);
+                x = left + 66 * px;
+                Chip(down, "−", false, 28 * px);
+                Center(value, x - gap, 66 * px, row, 28 * px, 0xFFFFFF);
+                x += 66 * px - gap;
+                Chip(up, "+", false, 28 * px);
             }
 
-            var four = (right - left - gap * 3) / 4;
             Chip(Hit.Romaji, Lang.T("romaji"), o.Romaji, four);
             Chip(Hit.Translation, Lang.T("translation"), o.Translation, four);
             Chip(Hit.Lift, Lang.T("lift"), o.Lift, four);
             Chip(Hit.Glow, Lang.T("glow"), o.Glow, four);
             row += step; x = left;
-            var half = four * 2 + gap;
             Chip(Hit.HideUnsung, Lang.T("unsung"), o.HideUnsung, half);
             Chip(Hit.Voices, Lang.T("voices"), o.Voices, four);
             Chip(Hit.Mini, Lang.T("mini"), o.Mini, four);
@@ -770,18 +770,18 @@ public sealed unsafe class IslandRenderer : IDisposable
             Chip(Hit.HidePaused, Lang.T("paused"), o.HidePaused, half);
             Chip(Hit.Search, Lang.T("search") + " ›", false, half);
             row += step; x = left;
-            Chip(Hit.Notch, Lang.Choice("Notch"), o.Notch, four);
-            Chip(Hit.Pill, Lang.Choice("Píldora"), !o.Notch, four);
-            Chip(Hit.Fold, Lang.T("fold"), false, _panel.App == "" ? half : four);
-            if (_panel.App != "") Chip(Hit.App, (_panel.AppListed ? "✓ " : "+ ") + _panel.App, _panel.AppListed, four);
+            Chip(Hit.Notch, Lang.Choice("Notch"), o.Notch, _panel.App == "" ? half : four);
+            Chip(Hit.Pill, Lang.Choice("Píldora"), !o.Notch, _panel.App == "" ? half : four);
+            if (_panel.App != "") Chip(Hit.App, (_panel.AppListed ? "✓ " : "+ ") + _panel.App, _panel.AppListed, half);
             row += step;
             Stepper(Lang.T("size"), $"{MathF.Round(o.Scale * 100)} %", Hit.SizeDown, Hit.SizeUp);
             x = right - four;
             Chip(Hit.Done, Lang.T("done"), true, four);
             row += step;
             Stepper(Lang.T("offset"), $"{(_panel.SongScope ? _panel.SongOffset : o.OffsetMs):+0;-0;0} ms", Hit.SyncDown, Hit.SyncUp);
-            x = right - four;
-            Chip(Hit.Scope, Lang.T(_panel.SongScope ? "scope.song" : "scope.all"), false, four);
+            x = left + half + gap;
+            Chip(Hit.ScopeSong, Lang.T("scope.song"), _panel.SongScope, four);
+            Chip(Hit.ScopeAll, Lang.T("scope.all"), !_panel.SongScope, four);
             if (!_panel.AutoOffset) return;
             row += step;
             var (tiny, line) = Fit(Lang.T("auto"), half);
@@ -806,6 +806,12 @@ public sealed unsafe class IslandRenderer : IDisposable
                 case Hit.Play: Triangle(path, x - 5.5f * k, x + 8.5f * k, 8.5f * k); break;
                 case Hit.Next: Triangle(path, x - 10 * k, x, 6.5f * k); Triangle(path, x, x + 10 * k, 6.5f * k); break;
                 case Hit.Previous: Triangle(path, x + 10 * k, x, 6.5f * k); Triangle(path, x, x - 10 * k, 6.5f * k); break;
+                case Hit.Fold:
+                    // Flecha hacia arriba: la isla se recoge hacia el borde.
+                    float[] shape = [-7, 2.6f, 0, -4.4f, 7, 2.6f, 5.4f, 4.2f, 0, -1.2f, -5.4f, 4.2f];
+                    for (var i = 0; i < 10; i += 2) GdipAddPathLine(path, x + shape[i] * k, cy + shape[i + 1] * k, x + shape[i + 2] * k, cy + shape[i + 3] * k);
+                    GdipClosePathFigure(path);
+                    break;
                 case Hit.More: for (var i = -1; i <= 1; i++) RoundRect(path, x + i * 6 * k - 1.7f * k, cy - 1.7f * k, 3.4f * k, 3.4f * k, 1.69f * k); break;
             }
             Fill(g, path, (uint)(alpha * 245) << 24 | 0xFFFFFF);

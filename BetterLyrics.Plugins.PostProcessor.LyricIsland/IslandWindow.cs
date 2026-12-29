@@ -310,7 +310,8 @@ public sealed unsafe class IslandWindow(HostBridge host, Options options, Action
                 if (_songScope) host.ChangeSongOffset(step);
                 else save("OffsetMs", Math.Clamp(o.OffsetMs + step, -5000.0, 5000.0));
                 break;
-            case Hit.Scope: _songScope = !_songScope; break;
+            case Hit.ScopeSong: _songScope = true; break;
+            case Hit.ScopeAll: _songScope = false; break;
             case Hit.ApplyOffset: host.ApplyOffsetToHost(); break;
             case Hit.Mini: save("Mini", !o.Mini); break;
             case Hit.Backdrop: save("Backdrop", o.CoverBackdrop ? "Negro" : "Carátula"); break;

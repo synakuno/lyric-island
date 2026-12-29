@@ -166,7 +166,6 @@ public static class Lang
         ["mini"] = ["Mini", "Mini", "ミニ", "迷你", "迷你", "Mini", "Mini", "Мини", "Mini", "미니"],
         ["backdrop"] = ["Fondo de la carátula", "Cover art background", "ジャケットの背景", "封面背景", "封面背景", "Fond de la pochette", "Sfondo della copertina", "Фон из обложки", "Cover als Hintergrund", "앨범 아트 배경"],
         ["silence"] = ["Ocultar en silencios", "Hide in silences", "歌がないとき隠す", "无人演唱时隐藏", "無人演唱時隱藏", "Masquer aux silences", "Nascondi nei silenzi", "Скрывать без пения", "In Pausen ausblenden", "노래 없을 때 숨기기"],
-        ["fold"] = ["Recoger ↑", "Fold ↑", "しまう ↑", "收起 ↑", "收起 ↑", "Ranger ↑", "Riponi ↑", "Свернуть ↑", "Einklappen ↑", "접기 ↑"],
         ["scope.song"] = ["Esta canción", "This song", "この曲", "此歌曲", "此歌曲", "Ce morceau", "Questo brano", "Эта песня", "Dieser Song", "이 노래"],
         ["scope.all"] = ["Todas", "All songs", "すべての曲", "所有歌曲", "所有歌曲", "Tous", "Tutti", "Все песни", "Alle Songs", "모든 노래"],
         ["auto"] = ["Apple Music: 1500 ms", "Apple Music: 1500 ms", "Apple Music：1500 ms", "Apple Music：1500 ms", "Apple Music：1500 ms", "Apple Music : 1500 ms", "Apple Music: 1500 ms", "Apple Music: 1500 мс", "Apple Music: 1500 ms", "Apple Music: 1500 ms"],
