@@ -93,12 +93,17 @@ public sealed class Config : PluginConfigBase
 
     public string Apps { get => Get(""); set => Set(value); }
 
+    public bool CheckUpdates { get => Get(true); set => Set(value); }
+
     public string JapaneseFont { get => Get(""); set => Set(value); }
 
     public string LatinFont { get => Get(""); set => Set(value); }
 
     /// <summary>El aviso del desfase de Apple Music ya se ha enseñado. No es un ajuste: <see cref="Plugin"/> lo quita de la lista.</summary>
     public bool OffsetNoticeShown { get => Get(false); set => Set(value); }
+
+    /// <summary>Última versión de la que ya se ha avisado. Tampoco es un ajuste.</summary>
+    public string UpdateNoticeShown { get => Get(""); set => Set(value); }
 
     internal Options Snapshot() => new()
     {
@@ -109,7 +114,7 @@ public sealed class Config : PluginConfigBase
         CoverLeft = Cover == "Izquierda", CoverHidden = Cover == "Oculta",
         Scale = Math.Clamp(Scale, 50, 250) / 100f, MaxWidth = Math.Clamp(MaxWidth, 300, 2400),
         MarginTop = MarginTop, OffsetX = OffsetX, Monitor = Monitor,
-        BackgroundAlpha = Math.Clamp(BackgroundOpacity, 20, 100) * 255 / 100, OffsetMs = OffsetMs, AutoOffset = AutoOffset, OffsetNoticeShown = OffsetNoticeShown,
+        BackgroundAlpha = Math.Clamp(BackgroundOpacity, 20, 100) * 255 / 100, OffsetMs = OffsetMs, AutoOffset = AutoOffset, OffsetNoticeShown = OffsetNoticeShown, CheckUpdates = CheckUpdates, UpdateNoticeShown = UpdateNoticeShown,
         RomajiBySyllable = RomajiBySyllable, HideChinese = HideChinese, CoverBackdrop = Backdrop == "Carátula", Mini = Mini, HideInSilence = HideInSilence,
         AppMode = AppMode == "Solo con estas" ? 1 : AppMode == "Con todas menos estas" ? 2 : 0, Apps = string.Join(",", AppList.Split(Apps)),
         HidePaused = HideWhenPaused, HideFullscreen = HideInFullscreen, TitleFallback = ShowTitleWithoutLyrics,
@@ -129,5 +134,6 @@ public sealed record Options
     public int AppMode;
     public string Apps = "";
     public bool HidePaused = true, HideFullscreen = true, TitleFallback = true;
-    public string JapaneseFont = "", LatinFont = "";
+    public bool CheckUpdates = true;
+    public string UpdateNoticeShown = "", JapaneseFont = "", LatinFont = "";
 }

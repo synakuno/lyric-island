@@ -145,7 +145,7 @@ It finds the lyrics by itself, so it needs neither BetterLyrics nor a computer. 
 2. Download the `.blp` file from the [latest release](https://github.com/synakuno/lyric-island/releases/latest).
 3. In BetterLyrics, open **Settings > Plugins**, install the file, and confirm. The app restarts by itself.
 
-**To update,** install the new file over the old one. Your settings are kept.
+**To update,** install the new file over the old one. Your settings are kept. From 0.10.0 on, the island tells you once when there is a new version and leaves a button in the quick settings that opens its download page.
 
 <a name="usage"></a>
 
@@ -201,7 +201,9 @@ If you want lyrics with Spanish translations, I keep an archive at [`ttml-archiv
 
 ### 🔒 Privacy
 
-The plugin makes no network connections and collects no data. To show or hide the island by app, it only checks the name of the program in use, on your computer.
+The plugin collects no data. Its only connection is to GitHub, once a day and when BetterLyrics starts, to see whether there is a new version. It sends nothing about you or your music, and **Notify about new versions**, in the plugin's settings, turns it off.
+
+To show or hide the island by app, it only checks the name of the program in use, on your computer.
 
 <a name="bugs"></a>
 
@@ -336,7 +338,7 @@ Busca la letra por su cuenta, así que no necesita BetterLyrics ni un ordenador.
 2. Descarga el archivo `.blp` de la [última versión](https://github.com/synakuno/lyric-island/releases/latest).
 3. En BetterLyrics, abre **Configuración > Complementos**, instala el archivo y confirma. La aplicación se reinicia sola.
 
-**Para actualizar,** instala el archivo nuevo encima del anterior. Tus ajustes se conservan.
+**Para actualizar,** instala el archivo nuevo encima del anterior. Tus ajustes se conservan. Desde la 0.10.0, la isla avisa una vez cuando hay una versión nueva y deja un botón en los ajustes rápidos que abre su página de descarga.
 
 <a name="uso"></a>
 
@@ -392,7 +394,9 @@ Si buscas letras con traducción al castellano, tengo un archivo en [`ttml-archi
 
 ### 🔒 Privacidad
 
-El plugin no se conecta a Internet ni recopila datos. Para mostrar u ocultar la isla según la aplicación, solo mira el nombre del programa que estás usando, en tu propio equipo.
+El plugin no recopila datos. Solo se conecta a GitHub, una vez al día y al abrir BetterLyrics, para ver si hay una versión nueva. No envía nada sobre ti ni sobre tu música, y se puede desactivar con **Avisar de nuevas versiones**, en los ajustes del plugin.
+
+Para mostrar u ocultar la isla según la aplicación, solo mira el nombre del programa que estás usando, en tu propio equipo.
 
 <a name="errores"></a>
 

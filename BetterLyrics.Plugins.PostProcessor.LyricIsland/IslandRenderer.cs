@@ -17,7 +17,7 @@ public enum Hit
 {
     None, Body, Previous, Play, Next, Bar, More,
     Romaji, Translation, Lift, Glow, Notch, Pill, HidePaused, SizeDown, SizeUp, SyncDown, SyncUp, Done, Voices, HideUnsung, Search,
-    Mini, Backdrop, Silence, Fold, App, ScopeSong, ScopeAll, ApplyOffset
+    Mini, Backdrop, Silence, Fold, App, ScopeSong, ScopeAll, ApplyOffset, Update
 }
 
 /// <summary>Estado de la isla abierta.</summary>
@@ -33,6 +33,8 @@ public readonly record struct Panel(bool Open, bool Settings, string Title, stri
     public double SongOffset { get; init; }
     /// <summary>Se está corrigiendo el desfase de serie de Apple Music.</summary>
     public bool AutoOffset { get; init; }
+    /// <summary>Versión nueva que se puede descargar, o vacío.</summary>
+    public string Update { get; init; } = "";
 }
 
 /// <summary>Dibuja la isla en un búfer BGRA premultiplicado. No depende de ninguna ventana.</summary>
@@ -43,7 +45,8 @@ public sealed unsafe class IslandRenderer : IDisposable
     private const float MainSize = 23, SubSize = 14, MainRow = 32, SubRow = 20, PadX = 22, PadY = 11, Gap = 18, Bars = 20;
     // Isla abierta
     private const float OpenWidth = 430, OpenCover = 68, OpenTop = 16, OpenHeader = 150, OpenPad = 24, SettingsRow = 36;
-    private static float SettingsHeader(Panel p) => OpenTop + OpenCover + 8 + SettingsRow * (p.AutoOffset ? 8 : 7);
+    private static float SettingsHeader(Panel p) => OpenTop + OpenCover + 8 + SettingsRow * (7 + (p.AutoOffset ? 1 : 0) + (HasUpdate(p) ? 1 : 0));
+    private static bool HasUpdate(Panel p) => !string.IsNullOrEmpty(p.Update);
     // Recogida
     private const float FoldWidth = 92, FoldHeight = 13;
     private static readonly string[] JapaneseFonts = ["Hiragino Sans", "Yu Gothic UI", "Yu Gothic", "Meiryo UI", "Meiryo", "Noto Sans CJK JP", "MS UI Gothic"];
@@ -755,6 +758,11 @@ public sealed unsafe class IslandRenderer : IDisposable
                 Chip(up, "+", false, 28 * px);
             }
 
+            if (HasUpdate(_panel))
+            {
+                Chip(Hit.Update, string.Format(Lang.T("update"), _panel.Update) + " ›", true, right - left);
+                row += step; x = left;
+            }
             Chip(Hit.Romaji, Lang.T("romaji"), o.Romaji, four);
             Chip(Hit.Translation, Lang.T("translation"), o.Translation, four);
             Chip(Hit.Lift, Lang.T("lift"), o.Lift, four);
@@ -816,6 +824,8 @@ public sealed unsafe class IslandRenderer : IDisposable
             }
             Fill(g, path, (uint)(alpha * 245) << 24 | 0xFFFFFF);
             GdipDeletePath(path);
+            // Un punto en los tres puntos: hay algo nuevo en los ajustes rápidos.
+            if (hit == Hit.More && HasUpdate(_panel)) Pill(x + 7 * px, cy - 9 * px, 5.5f * px, 5.5f * px, _accent & 0xFFFFFF, 1);
             Target(hit, new RectF { X = x - radius - 5 * px, Y = cy - radius, W = radius * 2 + 10 * px, H = radius * 2 });
         }
 

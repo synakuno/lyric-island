@@ -8,7 +8,7 @@ namespace LyricIsland;
 /// Deja pasar los clics hasta que el ratón se detiene sobre ella; entonces se abre con los controles.
 /// Vive en su propio hilo para no frenar la interfaz de BetterLyrics.
 /// </summary>
-public sealed unsafe class IslandWindow(HostBridge host, Options options, Action<string, object> save, Action<string, Exception?> error)
+public sealed unsafe class IslandWindow(HostBridge host, UpdateCheck updates, Options options, Action<string, object> save, Action<string, Exception?> error)
 {
     private volatile Options _options = options;
     private volatile bool _stop;
@@ -24,11 +24,14 @@ public sealed unsafe class IslandWindow(HostBridge host, Options options, Action
     {
         _thread = new Thread(Run) { IsBackground = true, Name = "LyricIsland" };
         _thread.Start();
+        updates.Enabled = _options.CheckUpdates;
+        updates.Start();
     }
 
     public void Stop()
     {
         _stop = true;
+        updates.Dispose();
         _thread?.Join(3000);
     }
 
@@ -89,6 +92,7 @@ public sealed unsafe class IslandWindow(HostBridge host, Options options, Action
     private string _app = "";
     private bool _noticed;
     private double _noticeUntil;
+    private string _notice = "", _announced = "";
     private Point _origin;
 
     private Pace Frame()
@@ -105,6 +109,8 @@ public sealed unsafe class IslandWindow(HostBridge host, Options options, Action
         }
 
         host.AutoOffset = o.AutoOffset;
+        updates.Enabled = o.CheckUpdates;
+        var update = updates.Available;
         var ready = host.Update();
         var song = ready ? host.Song : null;
         var t = host.Position + o.OffsetMs;
@@ -131,11 +137,21 @@ public sealed unsafe class IslandWindow(HostBridge host, Options options, Action
         if (!_noticed && !o.OffsetNoticeShown && host.AutoApplied && host.Playing && _visibility >= 1)
         {
             _noticed = true;
-            _noticeUntil = now + 8;
+            (_notice, _noticeUntil) = ("notice", now + 8);
             save("OffsetNoticeShown", true);
         }
+        // De cada versión nueva se avisa una vez; después queda el botón en los ajustes rápidos.
+        else if (update != "" && update != _announced && now >= _noticeUntil && host.Playing && _visibility >= 1 && !_open && !_folded)
+        {
+            _announced = update;
+            if (o.UpdateNoticeShown != update)
+            {
+                (_notice, _noticeUntil) = ("update", now + 8);
+                save("UpdateNoticeShown", update);
+            }
+        }
         if (now < _noticeUntil && !_open && !_folded && content != null)
-            content = new Content(Lang.T("notice"), "", Lang.T("notice."), "", null, false, null, "");
+            content = new Content(string.Format(Lang.T(_notice), update), "", Lang.T(_notice + "."), "", null, false, null, "");
         if (!ReferenceEquals(host.Cover, _cover))
         {
             _cover = host.Cover;
@@ -147,7 +163,7 @@ public sealed unsafe class IslandWindow(HostBridge host, Options options, Action
             _renderer.Update(content, new Panel(_open, _settings, song!.Title, song.Artist, position, host.Duration, _hover, _down != Hit.None)
             {
                 Folded = _folded, App = o.AppMode == 0 ? "" : _app, AppListed = AppList.Split(o.Apps).Contains(_app),
-                SongScope = _songScope, SongOffset = host.SongOffset, AutoOffset = host.AutoApplied
+                SongScope = _songScope, SongOffset = host.SongOffset, AutoOffset = host.AutoApplied, Update = update
             }, o, _screen.Dpi, now);
         }
         if (_renderer.Width > 0) Present(_renderer, o, _screen, t, _visibility, now);
@@ -312,6 +328,7 @@ public sealed unsafe class IslandWindow(HostBridge host, Options options, Action
                 break;
             case Hit.ScopeSong: _songScope = true; break;
             case Hit.ScopeAll: _songScope = false; break;
+            case Hit.Update: Close(); updates.OpenPage(); break;
             case Hit.ApplyOffset: host.ApplyOffsetToHost(); break;
             case Hit.Mini: save("Mini", !o.Mini); break;
             case Hit.Backdrop: save("Backdrop", o.CoverBackdrop ? "Negro" : "Carátula"); break;

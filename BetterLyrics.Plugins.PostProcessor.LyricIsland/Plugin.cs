@@ -18,6 +18,7 @@ public sealed class Plugin : PluginBase<Config>, ILyricsPostProcessor, IPlugin
         Lang.Use(Config.Language);
         var settings = GetSettingDefDict();
         settings.Remove(nameof(LyricIsland.Config.OffsetNoticeShown));
+        settings.Remove(nameof(LyricIsland.Config.UpdateNoticeShown));
         Lang.Translate(settings);
         return settings;
     }
@@ -37,7 +38,7 @@ public sealed class Plugin : PluginBase<Config>, ILyricsPostProcessor, IPlugin
         if (!OperatingSystem.IsWindows()) return Task.CompletedTask;
         var log = Context.Logger;
         _window = new IslandWindow(new HostBridge(SynchronizationContext.Current, m => log.Info(m), (m, e) => log.Error(m, e)),
-            Snapshot(), (key, value) => Context.Configurator.Set(key, value, ConfigChangedBy.Plugin), (m, e) => log.Error(m, e));
+            new UpdateCheck(m => log.Info(m)), Snapshot(), (key, value) => Context.Configurator.Set(key, value, ConfigChangedBy.Plugin), (m, e) => log.Error(m, e));
         _window.Start();
         return Task.CompletedTask;
     }
