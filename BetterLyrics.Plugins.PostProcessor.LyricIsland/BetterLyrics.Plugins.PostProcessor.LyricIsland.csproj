@@ -6,7 +6,7 @@
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <EnableDynamicLoading>true</EnableDynamicLoading>
     <GenerateDocumentationFile>false</GenerateDocumentationFile>
-    <Version>0.9.1</Version>
+    <Version>0.9.2</Version>
     <Authors>synakuno</Authors>
     <Company>synakuno</Company>
     <Description>Floating lyrics island with karaoke, romaji, and translation. It takes no space from your windows.</Description>

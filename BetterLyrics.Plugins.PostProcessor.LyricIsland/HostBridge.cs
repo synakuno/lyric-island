@@ -66,8 +66,9 @@ public sealed class HostBridge(SynchronizationContext? ui, Action<string> info, 
         {
             // El contador de Apple Music es regular, pero va por detrás del sonido: cuánto, lo dice el reloj de BetterLyrics.
             var counter = PreciseClock.Now + offset;
-            if (!_anchored && count >= 3 && !_seeked) _anchored = _anchor.Add(reported - counter);
-            var target = counter + _anchor.Value + playerOffset;
+            if (!_anchored && count >= 3 && _clean) _anchored = _anchor.Add(reported - counter);
+            // Solo hace falta corregir tras un salto o al empezar a medias, que es cuando BetterLyrics se descoloca.
+            var target = _clean ? estimate : counter + _anchor.Value + playerOffset;
             if (count >= 3 && _anchor.Count > 0 && Math.Abs(target - estimate) < 2500)
             {
                 var difference = target - _effective;
@@ -122,14 +123,16 @@ public sealed class HostBridge(SynchronizationContext? ui, Action<string> info, 
 
     private long _seekUntil;
     private int _seekId;
-    private bool _apple, _seeked;
+    private bool _apple;
+    /// <summary>La canción se sigue desde su principio, sin saltos: entonces el reloj de BetterLyrics clava el sonido.</summary>
+    private bool _clean;
 
     public void Seek(double ms)
     {
         // «ms» es el punto elegido en la barra: los desfases se suman después, como en BetterLyrics.
         _position = ms;
         _effective = ms + _playerOffset;
-        _seeked = true;
+        _clean = false;
         _clock?.Reset();
         if (!_apple)
         {
@@ -180,7 +183,7 @@ public sealed class HostBridge(SynchronizationContext? ui, Action<string> info, 
         Volatile.Write(ref _seekUntil, 0);
         if (now < until) return false; // ya coinciden
         // No ha llegado a moverse: se vuelve a donde va de verdad la canción.
-        _seekFailed = _locked = _seeked = false;
+        _seekFailed = _locked = false;
         _snaps = 1;
         _hostPosition = double.NaN;
         _clock?.Reset();
@@ -255,7 +258,7 @@ public sealed class HostBridge(SynchronizationContext? ui, Action<string> info, 
         var changed = !ReferenceEquals(info, _lastInfo) || title != _lastTitle || artist != _lastArtist;
         var first = _tick == 0;
         var newSong = title != _lastTitle || artist != _lastArtist;
-        if (changed) { _seekUntil = 0; _seekFailed = _seeked = false; _seekId++; }
+        if (changed) { _seekUntil = 0; _seekFailed = false; _seekId++; }
         if (changed || !ReferenceEquals(result, _lastResult) || !ReferenceEquals(data, _lastData))
         {
             (_lastInfo, _lastTitle, _lastArtist, _lastResult, _lastData) = (info, title, artist, result, data);
@@ -285,13 +288,13 @@ public sealed class HostBridge(SynchronizationContext? ui, Action<string> info, 
         {
             _hostPosition = host;
             _snaps = newSong ? 0 : 1;
-            if (newSong) _position = 0;
+            if (newSong) { _position = 0; _clean = true; }
         }
         _apple = Str(info, "PlayerId").Contains("AppleMusic", StringComparison.OrdinalIgnoreCase);
         if (!Seeking(host + _playerOffset, now) && host != _hostPosition)
         {
             // Mismo criterio que BetterLyrics: solo se corrige si la diferencia supera el umbral del reproductor.
-            if (_snaps > 0 || Math.Abs(host - _position) >= Num(source, "TimelineSyncThreshold")) _position = host;
+            if (_snaps > 0 || Math.Abs(host - _position) >= Num(source, "TimelineSyncThreshold")) { _position = host; _clean = false; }
             if (_snaps > 0) _snaps--;
             _hostPosition = host;
         }
@@ -371,8 +374,8 @@ public sealed class HostBridge(SynchronizationContext? ui, Action<string> info, 
 }
 
 /// <summary>
-/// Retraso del contador de Apple Music respecto al reloj de BetterLyrics. Se toma una medida por canción y vale la mediana:
-/// en la primera la isla va igual que BetterLyrics, y las siguientes quitan lo que ese reloj baila de una canción a otra.
+/// Retraso del contador de Apple Music respecto al reloj de BetterLyrics. Se toma una medida en cada canción escuchada
+/// desde el principio y vale la mediana. Sirve para recolocarse después de un salto.
 /// </summary>
 public sealed class Anchor
 {
