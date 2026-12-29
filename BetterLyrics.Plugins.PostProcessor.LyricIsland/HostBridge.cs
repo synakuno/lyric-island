@@ -294,9 +294,10 @@ public sealed class HostBridge(SynchronizationContext? ui, Action<string> info, 
     {
         var song = new Song { Title = title, Artist = artist };
         var raw = Str(result, "Raw");
-        if (raw != "")
+        var host = FromHost(data);
+        // Mientras busca, BetterLyrics pone un aviso como si fuera la letra: se ve mejor el título.
+        if (raw != "" && !IsPlaceholder(host))
         {
-            var host = FromHost(data);
             if (Ttml.Looks(raw))
                 try { song.Lines = Ttml.Parse(raw, out song.Voices); }
                 catch (Exception e) { error("Invalid TTML; using the lyrics from BetterLyrics.", e); }
@@ -316,6 +317,10 @@ public sealed class HostBridge(SynchronizationContext? ui, Action<string> info, 
         song.Finish();
         return song;
     }
+
+    /// <summary>«Cargando la letra…»: una sola línea de cero a treinta segundos.</summary>
+    internal static bool IsPlaceholder(List<Line> lines) =>
+        lines is [{ Start: 0, End: 30000, Syllables: [{ Start: 0, End: 30000 }] }];
 
     private static List<Line> FromHost(object? data)
     {
