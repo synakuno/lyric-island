@@ -17,6 +17,7 @@ public sealed class Plugin : PluginBase<Config>, ILyricsPostProcessor, IPlugin
     {
         Lang.Use(Config.Language);
         var settings = GetSettingDefDict();
+        settings.Remove(nameof(LyricIsland.Config.OffsetNoticeShown));
         Lang.Translate(settings);
         return settings;
     }

@@ -8,16 +8,32 @@ public sealed record Content(string Main, string Above, string Below, string Bel
 {
     /// <summary>Segunda voz que suena a la vez: va debajo, más pequeña.</summary>
     public Content? Behind { get; init; }
+    /// <summary>Romaji repartido entre las sílabas, para dibujarlo sobre ellas (o debajo).</summary>
+    public List<RomajiPiece>? Reading { get; init; }
+    public bool ReadingAbove { get; init; }
 }
 
 public enum Hit 
 {
     None, Body, Previous, Play, Next, Bar, More,
-    Romaji, Translation, Lift, Glow, Notch, Pill, HidePaused, SizeDown, SizeUp, SyncDown, SyncUp, Done, Voices, HideUnsung, Search
+    Romaji, Translation, Lift, Glow, Notch, Pill, HidePaused, SizeDown, SizeUp, SyncDown, SyncUp, Done, Voices, HideUnsung, Search,
+    Mini, Backdrop, Silence, Fold, App, Scope, ApplyOffset
 }
 
 /// <summary>Estado de la isla abierta.</summary>
-public readonly record struct Panel(bool Open, bool Settings, string Title, string Artist, double Position, double Duration, Hit Hover, bool Pressed);
+public readonly record struct Panel(bool Open, bool Settings, string Title, string Artist, double Position, double Duration, Hit Hover, bool Pressed)
+{
+    /// <summary>Recogida en una pestaña junto al borde.</summary>
+    public bool Folded { get; init; }
+    /// <summary>Aplicación que está delante, y si está en la lista. Vacío si la lista no se usa.</summary>
+    public string App { get; init; } = "";
+    public bool AppListed { get; init; }
+    /// <summary>El desfase que se cambia es el de la canción, no el general.</summary>
+    public bool SongScope { get; init; }
+    public double SongOffset { get; init; }
+    /// <summary>Se está corrigiendo el desfase de serie de Apple Music.</summary>
+    public bool AutoOffset { get; init; }
+}
 
 /// <summary>Dibuja la isla en un búfer BGRA premultiplicado. No depende de ninguna ventana.</summary>
 public sealed unsafe class IslandRenderer : IDisposable
@@ -26,7 +42,10 @@ public sealed unsafe class IslandRenderer : IDisposable
     private static readonly (float Main, float Sub, float MainRow, float SubRow) Front = (MainSize, SubSize, MainRow, SubRow), Back = (16.5f, 12, 23, 17);
     private const float MainSize = 23, SubSize = 14, MainRow = 32, SubRow = 20, PadX = 22, PadY = 11, Gap = 18, Bars = 20;
     // Isla abierta
-    private const float OpenWidth = 430, OpenCover = 68, OpenTop = 16, OpenHeader = 150, SettingsHeader = 272, OpenPad = 24;
+    private const float OpenWidth = 430, OpenCover = 68, OpenTop = 16, OpenHeader = 150, OpenPad = 24, SettingsRow = 36;
+    private static float SettingsHeader(Panel p) => OpenTop + OpenCover + 8 + SettingsRow * (p.AutoOffset ? 8 : 7);
+    // Recogida
+    private const float FoldWidth = 92, FoldHeight = 13;
     private static readonly string[] JapaneseFonts = ["Hiragino Sans", "Yu Gothic UI", "Yu Gothic", "Meiryo UI", "Meiryo", "Noto Sans CJK JP", "MS UI Gothic"];
     private static readonly string[] ChineseFonts = ["Microsoft YaHei UI", "Microsoft YaHei", "Noto Sans CJK SC"];
     private static readonly string[] KoreanFonts = ["Malgun Gothic", "Noto Sans CJK KR"];
@@ -49,9 +68,10 @@ public sealed unsafe class IslandRenderer : IDisposable
     private Options? _options;
     private float _dpi;
     private double _changedAt, _lastFrame;
-    private float _width, _height, _widthSpeed, _heightSpeed, _open, _openSpeed, _page;
+    private float _width, _height, _widthSpeed, _heightSpeed, _open, _openSpeed, _page, _fold, _foldSpeed;
     private Panel _panel;
     private readonly List<(Hit Hit, RectF Area)> _targets = [];
+    private readonly Backdrop _backdrop = new();
     private readonly float[] _barColor = [232, 232, 232];
     private readonly float[] _glow = new float[Enum.GetValues<Hit>().Length];
 
@@ -115,6 +135,7 @@ public sealed unsafe class IslandRenderer : IDisposable
         (_cover, _scaledCover, _scaledSize) = (bitmap, 0, 0);
         _accent = 0xFFE8E8E8;
         if (bitmap != 0) _accent = Accent(Scale(_cover, 24));
+        _backdrop.Set(bitmap == 0 ? 0 : Scale(_cover, Backdrop.Size));
     }
 
     // Color más vivo de la carátula, aclarado para que se lea sobre negro.
@@ -160,9 +181,9 @@ public sealed unsafe class IslandRenderer : IDisposable
     /// <summary>Resplandor ya desenfocado de una sílaba larga.</summary>
     private sealed class Halo { public byte[] Mask = []; public int W, H, Pad; public float X; public double Start, End; }
 
-    private sealed class Row { public string Text = ""; public nint Font; public float Width, Height, TextHeight; public bool IsMain; public string Name = ""; public nint NameFont; public float NameWidth, NameHeight; }
+    private sealed class Row { public string Text = ""; public nint Font; public float Width, Height, TextHeight; public bool IsMain; public List<Glyph>? Reading; public string Name = ""; public nint NameFont; public float NameWidth, NameHeight; }
     private sealed class Block { public List<Row> Rows = []; public float Width, Height; public Line? Line; public Voice? Voice; public float[] Edges = []; public List<Glyph> Glyphs = []; public List<Halo> Halos = [];
-        public void Free() { foreach (var g in Glyphs) GdipDeletePath(g.Path); Glyphs = []; } }
+        public void Free() { foreach (var g in Glyphs) GdipDeletePath(g.Path); foreach (var r in Rows) if (r.Reading != null) foreach (var g in r.Reading) GdipDeletePath(g.Path); Glyphs = []; Rows = []; } }
 
     private nint Family(params string[][] lists)
     {
@@ -216,6 +237,11 @@ public sealed unsafe class IslandRenderer : IDisposable
         {
             if (text == "") return;
             var (points, row) = main ? (size.Main, size.MainRow) : (size.Sub, size.SubRow);
+            if (main && c is { Line: not null, Reading.Count: > 0 })
+            {
+                AddWithReading(text);
+                return;
+            }
             var face = Font(text, points * px, o, c.Japanese, main);
             var (w, h) = Measure(text, face.Font);
             if (w > available)
@@ -247,13 +273,76 @@ public sealed unsafe class IslandRenderer : IDisposable
                     edges[i + 1] = i == c.Line.Syllables.Count - 1 ? w : Math.Min(w, Measure(prefix, face.Font).W);
                 }
                 block.Edges = edges;
-                BuildGlyphs(block, c.Line, face, h, o, px);
+                BuildGlyphs(block, c.Line, face, h, o, px, at => at >= text.Length ? w : Math.Min(w, Measure(text[..at], face.Font).W), []);
             }
+        }
+
+        // La línea con su romaji: donde una lectura es más ancha que sus caracteres, se abre hueco después de ellos.
+        void AddWithReading(string text)
+        {
+            var pieces = c.Reading!;
+            Face face = default, small = default;
+            float w = 0, h = 0, smallHeight = 0, total = 0;
+            var lefts = new float[pieces.Count];
+            var widths = new float[pieces.Count];
+            var gaps = new List<(int At, float Room)>();
+            foreach (var zoom in (float[])[1, 0.92f, 0.84f, 0.76f])
+            {
+                face = Font(text, size.Main * px * zoom, o, c.Japanese, true);
+                small = Font("a", size.Sub * px * zoom, o, false, false);
+                (w, h) = Measure(text, face.Font);
+                gaps.Clear();
+                // Cada lectura va centrada sobre sus caracteres; el hueco solo se abre por lo que falte después de arrimarla.
+                float room = 0, free = 0, drift = 0.3f * size.Sub * px * zoom;
+                for (var i = 0; i < pieces.Count; i++)
+                {
+                    var p = pieces[i];
+                    var from = p.From == 0 ? 0 : Measure(text[..Math.Min(p.From, text.Length)], face.Font).W;
+                    var wide = Measure(text[..Math.Min(p.To, text.Length)].TrimEnd(), face.Font).W - from;
+                    (widths[i], smallHeight) = Measure(p.Text, small.Font);
+                    var ideal = from + (wide - widths[i]) / 2;
+                    var missing = i == 0 ? 0 : free - (ideal + room + drift);
+                    if (missing > 0.5f)
+                    {
+                        gaps.Add((p.From, missing));
+                        room += missing;
+                    }
+                    lefts[i] = Math.Max(ideal + room, free);
+                    free = lefts[i] + widths[i] + (p.Joined ? 0 : 0.3f * size.Sub * px * zoom);
+                }
+                total = Math.Max(w + room, lefts[^1] + widths[^1]);
+                if (total <= available) break;
+            }
+            float At(int place) => Math.Min(w, place == 0 ? 0 : Measure(text[..Math.Min(place, text.Length)], face.Font).W) + gaps.Where(g => g.At <= place).Sum(g => g.Room);
+
+            var main = new Row { Text = text, Font = face.Font, Width = total, TextHeight = h, Height = size.MainRow * px, IsMain = true };
+            var reading = new Row { Width = total, TextHeight = smallHeight, Height = size.SubRow * px, Reading = [] };
+            for (var i = 0; i < pieces.Count; i++)
+            {
+                GdipCreatePath(1, out var path);
+                var layout = new RectF { W = 100000, H = smallHeight * 2 };
+                GdipAddPathString(path, pieces[i].Text, pieces[i].Text.Length, small.Family, small.Style, small.Size, &layout, _format);
+                reading.Reading.Add(new Glyph { Path = path, X = lefts[i], Width = widths[i], Start = pieces[i].Start, End = pieces[i].End });
+            }
+            block.Rows.AddRange(c.ReadingAbove ? [reading, main] : [main, reading]);
+
+            var edges = new float[c.Line!.Syllables.Count + 1];
+            var done = 0;
+            for (var i = 0; i < c.Line.Syllables.Count; i++) edges[i + 1] = At(done += c.Line.Syllables[i].Text.Length);
+            block.Edges = edges;
+            BuildGlyphs(block, c.Line, face, h, o, px, At, gaps.Select(g => g.At).ToList());
         }
         Add(c.Above, false);
         Add(c.Main, true);
         Add(c.Below, false);
         Add(c.Below2, false);
+        if (name != "" && c.Reading != null)
+        {
+            // No hay traducción a la que acompañar: el nombre lleva su propia fila.
+            var tag = Font(name, size.Sub * px, o, c.Japanese, false);
+            var (nw, nh) = Measure(name, tag.Font);
+            block.Rows.Add(new Row { Name = name, NameFont = tag.Font, NameWidth = nw, NameHeight = nh, Width = nw, Font = tag.Font, TextHeight = nh, Height = size.SubRow * px });
+        }
         block.Width = Math.Min(available, block.Rows.Count == 0 ? 0 : block.Rows.Max(r => r.Width));
         if (c.Voice != null) block.Width = Math.Max(block.Width, Math.Min(available, 250 * px)); // sitio para que se note el lado
         block.Height = block.Rows.Sum(r => r.Height);
@@ -262,8 +351,11 @@ public sealed unsafe class IslandRenderer : IDisposable
 
     private static bool IsWide(char c) => c is >= '\u2e80' and <= '\u9fff' or >= '\uac00' and <= '\ud7a3' or >= '\uf900' and <= '\ufaff' or >= '\uff00' and <= '\uffef';
 
-    private void BuildGlyphs(Block block, Line line, Face face, float height, Options o, float px)
+    /// <param name="at">Posición horizontal de cada carácter de la línea.</param>
+    /// <param name="gaps">Caracteres delante de los que hay un hueco para el romaji.</param>
+    private void BuildGlyphs(Block block, Line line, Face face, float height, Options o, float px, Func<int, float> at, List<int> gaps)
     {
+        var begin = 0;
         for (var i = 0; i < line.Syllables.Count; i++)
         {
             var s = line.Syllables[i];
@@ -273,17 +365,28 @@ public sealed unsafe class IslandRenderer : IDisposable
             if (s.Text.Any(IsWide))
             {
                 var parts = StringInfo.GetTextElementEnumerator(s.Text);
-                var at = 0;
                 while (parts.MoveNext())
                 {
                     var part = parts.GetTextElement();
-                    var from = at == 0 ? 0 : Math.Min(width, Measure(s.Text[..at], face.Font).W);
-                    at += part.Length;
-                    var to = at == s.Text.Length ? width : Math.Min(width, Measure(s.Text[..at], face.Font).W);
-                    AddGlyph(part, x + from, to - from, s.Start + (s.End - s.Start) * from / Math.Max(1, width));
+                    Add(part, begin + parts.ElementIndex);
                 }
             }
-            else AddGlyph(s.Text, x, width, s.Start);
+            else
+            {
+                var from = 0;
+                foreach (var cut in gaps.Where(g => g > begin && g < begin + s.Text.Length).Append(begin + s.Text.Length).ToList())
+                {
+                    Add(s.Text[from..(cut - begin)], begin + from);
+                    from = cut - begin;
+                }
+            }
+            begin += s.Text.Length;
+
+            void Add(string part, int place)
+            {
+                var from = at(place);
+                AddGlyph(part, from, Math.Max(0, at(place + part.Length) - from), s.Start + (s.End - s.Start) * Math.Clamp((from - x) / Math.Max(1, width), 0, 1));
+            }
 
             if (o.Glow && s.End - s.Start >= o.GlowMs && s.Text.Trim() != "")
                 block.Halos.Add(BuildHalo(block.Glyphs[first..], x, width, height, s, px));
@@ -357,9 +460,10 @@ public sealed unsafe class IslandRenderer : IDisposable
     private static float Hold(double t, double start, double end) =>
         t < end ? Smooth((t - start) / ((end - start) * 0.6)) : 1 - Smooth((t - end) / 600);
 
-    private static float CoverSize(int rows) => rows >= 3 ? 52 : rows == 2 ? 42 : 34;
+    private static float CoverSize(int rows, Options o) => o.Mini ? 26 : rows >= 3 ? 52 : rows == 2 ? 42 : 34;
+    private static float PadTop(Options o) => o.Mini ? 5 : PadY;
     private float Chrome(Options o, float px, int rows) =>
-        (PadX * 2 + Bars + Gap + (o.CoverHidden || _cover == 0 ? 0 : CoverSize(rows) + Gap)) * px;
+        (PadX * 2 + Bars + Gap + (o.CoverHidden || _cover == 0 ? 0 : CoverSize(rows, o) + Gap)) * px;
 
     private static float Progress(Block b, double t)
     {
@@ -407,16 +511,19 @@ public sealed unsafe class IslandRenderer : IDisposable
         var extra = _behind == null ? 0 : _behind.Height + BehindGap * px;
         var lyricWidth = Math.Max(_current.Width, _behind?.Width ?? 0);
         var width = Math.Max(lyricWidth, 90 * px) + Chrome(o, px, rows);
-        var height = Math.Max(_current.Height + extra + PadY * 2 * px, (CoverSize(rows) + PadY * 1.6f) * px);
+        var height = Math.Max(_current.Height + extra + PadTop(o) * 2 * px, (CoverSize(rows, o) + PadTop(o) * 1.6f) * px);
         _panel = panel;
         if (panel.Open)
         {
             var lyric = content.Line != null;
             width = Math.Max(OpenWidth * px, lyric ? lyricWidth + OpenPad * 2 * px : 0);
-            height = ((panel.Settings ? SettingsHeader : OpenHeader) + (lyric ? 0 : 8)) * px + (lyric ? _current.Height + extra + 24 * px : 0);
+            height = ((panel.Settings ? SettingsHeader(panel) : OpenHeader) + (lyric ? 0 : 8)) * px + (lyric ? _current.Height + extra + 24 * px : 0);
         }
+        if (panel.Folded) (width, height) = (FoldWidth * px, (FoldHeight + (panel.Hover == Hit.None ? 0 : 4)) * px);
         var dt = Math.Clamp(now - _lastFrame, 0, 0.1);
         _lastFrame = now;
+        Spring(ref _fold, ref _foldSpeed, panel.Folded ? 1 : 0, dt, 0.002f);
+        _backdrop.Advance(dt);
         Spring(ref _open, ref _openSpeed, panel.Open ? 1 : 0, dt, 0.002f);
         _page += ((panel.Settings ? 1 : 0) - _page) * (float)(1 - Math.Exp(-dt * 16));
         for (var i = 0; i < _glow.Length; i++)
@@ -453,15 +560,29 @@ public sealed unsafe class IslandRenderer : IDisposable
         {
             Prepare(g);
             GdipGraphicsClear(g, 0);
-            float w = Width, h = Height, flare = o.Notch ? 14 * px : 0;
+            float w = Width, h = Height, flare = o.Notch ? Math.Min(14 * px, h * 0.6f) : 0;
             GdipCreatePath(0, out var path);
             Shape(path, w, h, flare, Math.Min(h / 2, 40 * px));
             Fill(g, path, (uint)o.BackgroundAlpha << 24);
             GdipDeletePath(path);
+            if (o.CoverBackdrop)
+            {
+                GdipFlush(g, 1);
+                _backdrop.Paint((byte*)bits, stride, Width, Height);
+            }
+            var seen = 1 - Smooth(_fold * 1.5f);
+            if (_fold > 0.02f)
+            {
+                float gw = 34 * px, gh = 3.6f * px;
+                GdipCreatePath(1, out var grip);
+                RoundRect(grip, (w - gw) / 2, h - gh - 4.5f * px, gw, gh, gh / 2 - 0.01f);
+                Fill(g, grip, (uint)(255 * Smooth(_fold * 1.6f - 0.6f) * 0.9f) << 24 | BarColor());
+                GdipDeletePath(grip);
+            }
 
             var rows = _current!.Rows.Count;
             var open = Math.Clamp(_open, 0, 1);
-            float left = flare + PadX * px, right = w - flare - PadX * px, cover = CoverSize(rows) * px;
+            float left = flare + PadX * px, right = w - flare - PadX * px, cover = CoverSize(rows, o) * px;
             var hasCover = _cover != 0 && !o.CoverHidden;
             var barsLeft = !(hasCover && o.CoverLeft);
 
@@ -471,11 +592,13 @@ public sealed unsafe class IslandRenderer : IDisposable
             var coverY = Mix((h - cover) / 2, OpenTop * px, open);
             var coverX = o.CoverLeft ? Mix(left, inner, open) : Mix(right - cover, outer - OpenCover * px, open);
             var barsX = barsLeft ? Mix(left, inner, open) : Mix(right - Bars * px, outer - Bars * px, open);
-            DrawBars(g, barsX, Mix(h / 2, (OpenTop + OpenCover / 2) * px, open), px, playing, now);
+            if (seen > 0.01f) DrawBars(g, barsX, Mix(h / 2, (OpenTop + OpenCover / 2) * px, open), px, playing, now, seen);
             if (barsLeft) left += (Bars + Gap) * px; else right -= (Bars + Gap) * px;
             if (hasCover)
             {
-                DrawCover(g, coverX, coverY, size, px * Mix(1, 1.25f, open));
+                // Al recogerla, la carátula encoge hasta desaparecer.
+                var shrunk = size * seen;
+                if (shrunk > 4) DrawCover(g, coverX + (size - shrunk) / 2, coverY + (size - shrunk) / 2, shrunk, px * Mix(1, 1.25f, open) * seen);
                 if (o.CoverLeft) left += cover + Gap * px; else right -= cover + Gap * px;
             }
 
@@ -495,7 +618,7 @@ public sealed unsafe class IslandRenderer : IDisposable
             var lyricTop = Mix((h - total) / 2, h - total - 20 * px, open);
             var p = (float)Math.Clamp((now - _changedAt) / 0.36, 0, 1);
             var ease = 1 - MathF.Pow(1 - p, 3);
-            float Shown(Block b) => b.Line == null ? 1 - Smooth(open * 2.2) : 1; // el título ya sale arriba
+            float Shown(Block b) => seen * (b.Line == null ? 1 - Smooth(open * 2.2) : 1); // el título ya sale arriba
             GdipSetClipRect(g, left - 2 * px, 0, right - left + 4 * px, h, 0);
             if (_previous != null && p < 1) DrawBlock(g, (byte*)bits, stride, _previous, left, right, lyricTop, lyricArea, position,
                 (1 - Math.Min(1, p * 2)) * Shown(_previous), -9 * px * ease, px);
@@ -504,9 +627,9 @@ public sealed unsafe class IslandRenderer : IDisposable
             var q = (float)Math.Clamp((now - _behindChangedAt) / 0.3, 0, 1);
             var behindTop = lyricTop + _current.Height + BehindGap * px;
             if (_behindPrevious != null && q < 1)
-                DrawBlock(g, (byte*)bits, stride, _behindPrevious, left, right, behindTop, _behindPrevious.Height, position, (1 - Math.Min(1, q * 2)) * 0.82f, 0, px * BehindZoom);
+                DrawBlock(g, (byte*)bits, stride, _behindPrevious, left, right, behindTop, _behindPrevious.Height, position, (1 - Math.Min(1, q * 2)) * 0.82f * seen, 0, px * BehindZoom);
             if (_behind != null)
-                DrawBlock(g, (byte*)bits, stride, _behind, left, right, behindTop, _behind.Height, position, Math.Clamp(q * 1.6f - 0.3f, 0, 1) * 0.82f, 6 * px * (1 - Smooth(q)), px * BehindZoom);
+                DrawBlock(g, (byte*)bits, stride, _behind, left, right, behindTop, _behind.Height, position, Math.Clamp(q * 1.6f - 0.3f, 0, 1) * 0.82f * seen, 6 * px * (1 - Smooth(q)), px * BehindZoom);
             GdipResetClip(g);
         }
         finally
@@ -592,7 +715,7 @@ public sealed unsafe class IslandRenderer : IDisposable
 
         void Settings()
         {
-            float row = (OpenTop + OpenCover + 14) * px, step = 36 * px, gap = 8 * px;
+            float row = (OpenTop + OpenCover + 14) * px, step = SettingsRow * px, gap = 8 * px;
             var x = left;
             void Chip(Hit hit, string text, bool on, float w)
             {
@@ -638,19 +761,33 @@ public sealed unsafe class IslandRenderer : IDisposable
             row += step; x = left;
             var half = four * 2 + gap;
             Chip(Hit.HideUnsung, Lang.T("unsung"), o.HideUnsung, half);
+            Chip(Hit.Voices, Lang.T("voices"), o.Voices, four);
+            Chip(Hit.Mini, Lang.T("mini"), o.Mini, four);
+            row += step; x = left;
+            Chip(Hit.Backdrop, Lang.T("backdrop"), o.CoverBackdrop, half);
+            Chip(Hit.Silence, Lang.T("silence"), o.HideInSilence, half);
+            row += step; x = left;
             Chip(Hit.HidePaused, Lang.T("paused"), o.HidePaused, half);
+            Chip(Hit.Search, Lang.T("search") + " ›", false, half);
             row += step; x = left;
             Chip(Hit.Notch, Lang.Choice("Notch"), o.Notch, four);
             Chip(Hit.Pill, Lang.Choice("Píldora"), !o.Notch, four);
-            Chip(Hit.Search, Lang.T("search") + " ›", false, half);
+            Chip(Hit.Fold, Lang.T("fold"), false, _panel.App == "" ? half : four);
+            if (_panel.App != "") Chip(Hit.App, (_panel.AppListed ? "✓ " : "+ ") + _panel.App, _panel.AppListed, four);
             row += step;
             Stepper(Lang.T("size"), $"{MathF.Round(o.Scale * 100)} %", Hit.SizeDown, Hit.SizeUp);
             x = right - four;
-            Chip(Hit.Voices, Lang.T("voices"), o.Voices, four);
-            row += step;
-            Stepper(Lang.T("offset"), $"{o.OffsetMs:+0;-0;0} ms", Hit.SyncDown, Hit.SyncUp);
-            x = right - four;
             Chip(Hit.Done, Lang.T("done"), true, four);
+            row += step;
+            Stepper(Lang.T("offset"), $"{(_panel.SongScope ? _panel.SongOffset : o.OffsetMs):+0;-0;0} ms", Hit.SyncDown, Hit.SyncUp);
+            x = right - four;
+            Chip(Hit.Scope, Lang.T(_panel.SongScope ? "scope.song" : "scope.all"), false, four);
+            if (!_panel.AutoOffset) return;
+            row += step;
+            var (tiny, line) = Fit(Lang.T("auto"), half);
+            Text(Lang.T("auto"), left, left + half + 2 * px, row + (28 * px - line.H) / 2, tiny.Size, false, 180);
+            x = left + half + gap;
+            Chip(Hit.ApplyOffset, Lang.T("apply"), false, half);
         }
 
         void Button(Hit hit, float x, float radius)
@@ -771,7 +908,9 @@ public sealed unsafe class IslandRenderer : IDisposable
         GdipDeleteBrush(brush);
     }
 
-    private void DrawBars(nint g, float x, float cy, float px, bool playing, double now)
+    private uint BarColor() => (uint)_barColor[0] << 16 | (uint)_barColor[1] << 8 | (uint)_barColor[2];
+
+    private void DrawBars(nint g, float x, float cy, float px, bool playing, double now, float alpha)
     {
         GdipCreatePath(1, out var path);
         for (var i = 0; i < 4; i++)
@@ -780,7 +919,7 @@ public sealed unsafe class IslandRenderer : IDisposable
             var h = (float)(level * 20) * px;
             RoundRect(path, x + i * 5.4f * px, cy - h / 2, 3 * px, h, 1.5f * px);
         }
-        Fill(g, path, 0xFF000000 | (uint)_barColor[0] << 16 | (uint)_barColor[1] << 8 | (uint)_barColor[2]);
+        Fill(g, path, (uint)(alpha * 255) << 24 | BarColor());
         GdipDeletePath(path);
     }
 
@@ -800,7 +939,7 @@ public sealed unsafe class IslandRenderer : IDisposable
             var x = left + (area - row.Width) * (side + 1) / 2 + Math.Abs(dy) * 1.6f * side * (dy > 0 ? 1 : 0);
             // Si ni encogida cabe, la línea se desplaza siguiendo la voz.
             if (row.Width > area + 1)
-                x = left - Math.Clamp((row.IsMain ? progress : fraction * row.Width) - area / 2, 0, row.Width - area);
+                x = left - Math.Clamp((row.IsMain || row.Reading != null ? progress : fraction * row.Width) - area / 2, 0, row.Width - area);
             var layout = new RectF { X = x, Y = y + (row.Height - row.TextHeight) / 2, W = row.Width + 50 * px, H = row.TextHeight * 1.5f };
             if (row.Name != "")
             {
@@ -810,7 +949,8 @@ public sealed unsafe class IslandRenderer : IDisposable
                 GdipDeleteBrush(ink);
                 layout.X += row.NameWidth;
             }
-            if (row.IsMain && b.Line != null)
+            if (row.Reading != null) DrawReading(g, row.Reading, b, x, layout.Y, t, alpha, px, colors, positions);
+            else if (row.IsMain && b.Line != null)
                 DrawKaraoke(g, bits, stride, b, x, layout.Y, left, right, progress, t, alpha, px, colors, positions);
             else
             {
@@ -828,7 +968,7 @@ public sealed unsafe class IslandRenderer : IDisposable
         var o = _options!;
         var width = Math.Max(1, b.Edges[^1]);
         var ink = b.Voice != null && o.VoiceTint ? Blend(0xFFFFFF, VoiceColor(b.Voice), 0.7f) : 0xFFFFFF;
-        uint lit = (uint)(alpha * 255) << 24 | ink, dim = o.HideUnsung ? ink : (uint)(alpha * 255) << 24 | 0x5E5E5E;
+        uint lit = (uint)(alpha * 255) << 24 | ink, dim = Unsung(o, ink, alpha);
         colors[0] = colors[1] = lit;
         colors[2] = colors[3] = dim;
         // El borde suave entra y sale del todo al principio y al final de la línea.
@@ -878,6 +1018,47 @@ public sealed unsafe class IslandRenderer : IDisposable
                 GdipSetLinePresetBlend(brush, colors, positions, 4);
             }
             GdipFillPath(g, brush, glyph.Path);
+            GdipDeleteBrush(brush);
+        }
+        GdipResetWorldTransform(g);
+    }
+
+    /// <summary>Color de lo que aún no se ha cantado: invisible si aparece al cantar; si no, gris.</summary>
+    private static uint Unsung(Options o, uint ink, float alpha) =>
+        o.HideUnsung ? ink : o.CoverBackdrop ? (uint)(alpha * 105) << 24 | 0xFFFFFF : (uint)(alpha * 255) << 24 | 0x5E5E5E;
+
+    // El romaji se ilumina y sube a la vez que las sílabas que lee.
+    private void DrawReading(nint g, List<Glyph> pieces, Block b, float x, float y, double t, float alpha, float px, uint* colors, float* positions)
+    {
+        var o = _options!;
+        var ink = b.Voice != null && o.VoiceTint ? Blend(0xFFFFFF, VoiceColor(b.Voice), 0.7f) : 0xFFFFFF;
+        uint lit = (uint)(alpha * 214) << 24 | ink, dim = Unsung(o, ink, alpha * 0.8f);
+        colors[0] = colors[1] = lit;
+        colors[2] = colors[3] = dim;
+        var soft = (o.HideUnsung ? 8 : 6) * px;
+        foreach (var piece in pieces)
+        {
+            var sung = (float)Math.Clamp((t - piece.Start) / Math.Max(1, piece.End - piece.Start), 0, 1);
+            var lift = o.Lift ? Smooth((t - piece.Start) / Math.Clamp(piece.End - piece.Start, 380, 900)) : 0;
+            var rise = o.HideUnsung ? 2.6f : 0.8f;
+            GdipResetWorldTransform(g);
+            GdipTranslateWorldTransform(g, x + piece.X, y + (o.Lift ? rise - (rise + 0.8f) * lift : 0) * px, 0);
+            var edge = -soft + sung * (piece.Width + 2 * soft);
+            nint brush;
+            if (sung >= 1) GdipCreateSolidFill(lit, out brush);
+            else if (sung <= 0) GdipCreateSolidFill(dim, out brush);
+            else
+            {
+                float start = Math.Min(-3 * px, edge - soft) - 1, end = Math.Max(piece.Width + 3 * px, edge + soft) + 1, length = end - start;
+                PointF from = new() { X = start }, to = new() { X = end };
+                GdipCreateLineBrush(&from, &to, lit, dim, 0, out brush);
+                positions[0] = 0;
+                positions[1] = (edge - soft - start) / length;
+                positions[2] = (edge + soft - start) / length;
+                positions[3] = 1;
+                GdipSetLinePresetBlend(brush, colors, positions, 4);
+            }
+            GdipFillPath(g, brush, piece.Path);
             GdipDeleteBrush(brush);
         }
         GdipResetWorldTransform(g);

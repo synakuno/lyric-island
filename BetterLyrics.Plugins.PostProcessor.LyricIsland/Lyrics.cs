@@ -32,6 +32,8 @@ public sealed class Line
     public double Start, End;
     public string Text = "", Romaji = "", Translation = "";
     public List<Syllable> Syllables = [];
+    /// <summary>El romaji repartido entre las sílabas; vacío si no se pudo.</summary>
+    public List<RomajiPiece> Pieces = [];
 }
 
 public static class Ttml
@@ -304,6 +306,9 @@ public sealed class Song
         {
             if (Same(l.Romaji, l.Text)) l.Romaji = "";
             if (Same(l.Translation, l.Text)) l.Translation = "";
+            l.Pieces = Romaji.Split(l);
+            // El coro va a continuación, así que las posiciones de la línea siguen valiendo.
+            if (l.Inline != null) (l.Inline.Romaji, l.Inline.Pieces) = (l.Romaji, l.Pieces);
         }
     }
 
@@ -312,6 +317,23 @@ public sealed class Song
         static string N(string s) => string.Concat(s.Where(char.IsLetterOrDigit)).ToLowerInvariant();
         return a.Length > 0 && N(a) == N(b);
     }
+
+    /// <summary>Texto en chino: sobre todo ideogramas y nada de kana ni de hangul, que lo harían japonés o coreano.</summary>
+    public static bool IsChinese(string text)
+    {
+        int han = 0, letters = 0;
+        foreach (var c in text)
+        {
+            if (c is >= '\u3041' and <= '\u30ff' or >= '\uac00' and <= '\ud7a3') return false;
+            var ideogram = c is >= '\u3400' and <= '\u9fff' or >= '\uf900' and <= '\ufaff';
+            if (ideogram) han++;
+            if (ideogram || char.IsLetter(c)) letters++;
+        }
+        return han > 0 && han * 2 >= letters;
+    }
+
+    /// <summary>Primera línea que aún no ha empezado.</summary>
+    public Line? Next(double t) => Lines.FirstOrDefault(l => l.Parent == null && !l.Secondary && l.Start > t);
 
     /// <summary>Línea principal y, si otra voz canta de fondo a la vez, la secundaria.</summary>
     public (Line? Main, Line? Behind) Pair(double t)

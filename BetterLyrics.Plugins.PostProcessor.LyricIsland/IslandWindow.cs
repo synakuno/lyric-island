@@ -75,7 +75,6 @@ public sealed unsafe class IslandWindow(HostBridge host, Options options, Action
         {
             DestroyWindow(_hwnd);
             UnregisterClassW(name, module);
-            host.Dispose();
             _renderer.Dispose();
         }
     }
@@ -87,6 +86,9 @@ public sealed unsafe class IslandWindow(HostBridge host, Options options, Action
     private bool _shown, _fullscreen, _passThrough = true;
     private double _visibility, _last, _nextCheck, _wantedUntil;
     private Screen _screen;
+    private string _app = "";
+    private bool _noticed;
+    private double _noticeUntil;
     private Point _origin;
 
     private Pace Frame()
@@ -95,18 +97,19 @@ public sealed unsafe class IslandWindow(HostBridge host, Options options, Action
         var now = Now();
         if (now >= _nextCheck)
         {
-            _nextCheck = now + 0.5;
+            _nextCheck = now + 0.3;
             _fullscreen = SHQueryUserNotificationState(out var state) == 0 && state is (2 or 3);
             _screen = FindScreen(o.Monitor);
             if (_shown) SetWindowPos(_hwnd, -1, 0, 0, 0, 0, 0x1 | 0x2 | 0x10 | 0x200);
+            _app = AppList.Current();
         }
 
-        host.Precise = o.Precise;
+        host.AutoOffset = o.AutoOffset;
         var ready = host.Update();
         var song = ready ? host.Song : null;
         var t = host.Position + o.OffsetMs;
-        var content = song == null ? null : Pick(song, t, o);
-        var blocked = o.HideFullscreen && _fullscreen;
+        var content = song == null ? null : Pick(song, t, o, _open);
+        var blocked = o.HideFullscreen && _fullscreen || !_open && !AppList.Allows(o.AppMode, o.Apps, _app);
         // Medio segundo de margen: al cambiar de canción hay una pausa breve.
         if (content != null && !blocked && (host.Playing || !o.HidePaused)) _wantedUntil = Math.Max(_wantedUntil, now + 0.5);
         // Si se pausa desde la isla, da tiempo a volver a darle al play.
@@ -124,6 +127,15 @@ public sealed unsafe class IslandWindow(HostBridge host, Options options, Action
         }
 
         TrackMouse(o, now);
+        // Una sola vez, y solo a quien le cambia algo: BetterLyrics tenía el desfase de serie de Apple Music.
+        if (!_noticed && !o.OffsetNoticeShown && host.AutoApplied && host.Playing && _visibility >= 1)
+        {
+            _noticed = true;
+            _noticeUntil = now + 8;
+            save("OffsetNoticeShown", true);
+        }
+        if (now < _noticeUntil && !_open && !_folded && content != null)
+            content = new Content(Lang.T("notice"), "", Lang.T("notice."), "", null, false, null, "");
         if (!ReferenceEquals(host.Cover, _cover))
         {
             _cover = host.Cover;
@@ -132,7 +144,11 @@ public sealed unsafe class IslandWindow(HostBridge host, Options options, Action
         if (content != null)
         {
             var position = _dragging ? _renderer.BarFraction(_mouseX) * host.Duration : host.RawPosition;
-            _renderer.Update(content, new Panel(_open, _settings, song!.Title, _settings ? host.SyncInfo : song.Artist, position, host.Duration, _hover, _down != Hit.None), o, _screen.Dpi, now);
+            _renderer.Update(content, new Panel(_open, _settings, song!.Title, song.Artist, position, host.Duration, _hover, _down != Hit.None)
+            {
+                Folded = _folded, App = o.AppMode == 0 ? "" : _app, AppListed = AppList.Split(o.Apps).Contains(_app),
+                SongScope = _songScope, SongOffset = host.SongOffset, AutoOffset = host.AutoApplied
+            }, o, _screen.Dpi, now);
         }
         if (_renderer.Width > 0) Present(_renderer, o, _screen, t, _visibility, now);
         if (!_shown) { ShowWindow(_hwnd, 4); _shown = true; }
@@ -142,7 +158,8 @@ public sealed unsafe class IslandWindow(HostBridge host, Options options, Action
     // ---- Interacción ----
 
     private const double Dwell = 0.18, Leave = 0.35;
-    private bool _open, _dragging, _settings;
+    private bool _open, _dragging, _settings, _folded, _songScope = true;
+    private int _grabY = int.MinValue;
     private Hit _hover, _down;
     private float _mouseX, _mouseY;
     private double _enteredAt = double.NaN, _leftAt = double.NaN, _animateUntil;
@@ -152,6 +169,14 @@ public sealed unsafe class IslandWindow(HostBridge host, Options options, Action
         if (_open) _animateUntil = Now() + 1;
         (_open, _dragging, _settings, _hover, _down) = (false, false, false, Hit.None, Hit.None);
         _enteredAt = _leftAt = double.NaN;
+    }
+
+    /// <summary>La deja en una pestaña junto al borde hasta que se haga clic en ella.</summary>
+    private void Fold()
+    {
+        Close();
+        _folded = true;
+        _animateUntil = Now() + 1;
     }
 
     private void Open()
@@ -165,6 +190,14 @@ public sealed unsafe class IslandWindow(HostBridge host, Options options, Action
         Point mouse;
         GetCursorPos(&mouse);
         (_mouseX, _mouseY) = (mouse.X - _origin.X, mouse.Y - _origin.Y);
+        if (o.Inert) _folded = false;
+        // Arrastrarla hacia arriba la recoge.
+        if (_grabY != int.MinValue && _grabY - mouse.Y > 26 * _screen.Dpi)
+        {
+            (_grabY, _down) = (int.MinValue, Hit.None);
+            ReleaseCapture();
+            Fold();
+        }
         _hover = o.Inert || !_shown ? Hit.None : _renderer.HitTest(_mouseX, _mouseY);
         var inside = _hover != Hit.None;
 
@@ -174,19 +207,19 @@ public sealed unsafe class IslandWindow(HostBridge host, Options options, Action
         {
             _leftAt = double.NaN;
             if (double.IsNaN(_enteredAt)) _enteredAt = now;
-            if (!_open && !o.ClickToOpen && now - _enteredAt > Dwell) Open();
+            if (!_open && !_folded && !o.ClickToOpen && now - _enteredAt > Dwell) Open();
         }
         else
         {
             _enteredAt = double.NaN;
-            if (_open && !_dragging)
+            if (_open && !_dragging && _grabY == int.MinValue)
             {
                 if (double.IsNaN(_leftAt)) _leftAt = now;
                 if (now - _leftAt > Leave) Close();
             }
         }
 
-        var pass = o.Inert || !_open && !o.ClickToOpen;
+        var pass = o.Inert || !_open && !_folded && !o.ClickToOpen;
         if (pass != _passThrough)
         {
             _passThrough = pass;
@@ -203,15 +236,27 @@ public sealed unsafe class IslandWindow(HostBridge host, Options options, Action
             {
                 case 0x21: return 3; // WM_MOUSEACTIVATE: no quitar el foco a la ventana activa
                 case 0x20: // WM_SETCURSOR
-                    SetCursor(LoadCursorW(0, _hover is Hit.None or Hit.Body ? 32512 : 32649));
+                    SetCursor(LoadCursorW(0, _hover is Hit.None || _hover == Hit.Body && !_folded ? 32512 : 32649));
                     return 1;
                 case 0x201: // botón izquierdo
                     TrackMouse(_options, Now());
                     _down = _hover;
                     if (_hover == Hit.Bar && host.Duration > 0) { _dragging = true; SetCapture(hwnd); }
+                    else if (_hover == Hit.Body && _open)
+                    {
+                        Point at;
+                        GetCursorPos(&at);
+                        _grabY = at.Y;
+                        SetCapture(hwnd);
+                    }
                     return 0;
                 case 0x202:
                     TrackMouse(_options, Now());
+                    if (_grabY != int.MinValue)
+                    {
+                        _grabY = int.MinValue;
+                        ReleaseCapture();
+                    }
                     var (pressed, dragged) = (_down, _dragging);
                     (_down, _dragging) = (Hit.None, false);
                     if (dragged)
@@ -222,10 +267,11 @@ public sealed unsafe class IslandWindow(HostBridge host, Options options, Action
                     else if (pressed == _hover) Click(pressed);
                     return 0;
                 case 0x205: // botón derecho: ajustes rápidos
+                    _folded = false;
                     if (!_open) Open();
                     _settings = !_settings;
                     return 0;
-                case 0x215: (_dragging, _down) = (false, Hit.None); return 0; // captura perdida
+                case 0x215: (_dragging, _grabY) = (false, int.MinValue); return 0; // captura perdida
                 case 0x20A when _open && _options.Wheel: // rueda
                     var key = (short)((long)w >> 16) > 0 ? (byte)0xAF : (byte)0xAE;
                     keybd_event(key, 0, 1, 0);
@@ -259,27 +305,58 @@ public sealed unsafe class IslandWindow(HostBridge host, Options options, Action
             case Hit.HidePaused: save("HideWhenPaused", !o.HidePaused); break;
             case Hit.SizeDown: save("Scale", Math.Max(50.0, Math.Round(o.Scale * 100) - 10)); break;
             case Hit.SizeUp: save("Scale", Math.Min(250.0, Math.Round(o.Scale * 100) + 10)); break;
-            case Hit.SyncDown: save("OffsetMs", Math.Max(-5000.0, o.OffsetMs - 50)); break;
-            case Hit.SyncUp: save("OffsetMs", Math.Min(5000.0, o.OffsetMs + 50)); break;
+            case Hit.SyncDown or Hit.SyncUp:
+                var step = hit == Hit.SyncUp ? 50 : -50;
+                if (_songScope) host.ChangeSongOffset(step);
+                else save("OffsetMs", Math.Clamp(o.OffsetMs + step, -5000.0, 5000.0));
+                break;
+            case Hit.Scope: _songScope = !_songScope; break;
+            case Hit.ApplyOffset: host.ApplyOffsetToHost(); break;
+            case Hit.Mini: save("Mini", !o.Mini); break;
+            case Hit.Backdrop: save("Backdrop", o.CoverBackdrop ? "Negro" : "Carátula"); break;
+            case Hit.Silence: save("HideInSilence", !o.HideInSilence); break;
+            case Hit.Fold: Fold(); break;
+            case Hit.App:
+                var apps = AppList.Split(o.Apps);
+                if (!apps.Remove(_app)) apps.Add(_app);
+                save("Apps", string.Join(", ", apps));
+                break;
+            case Hit.Body when _folded:
+                _folded = false;
+                _animateUntil = Now() + 1;
+                break;
             case Hit.Body when !_open: Open(); break;
             case Hit.Body when o.ClickToOpen && !_settings: Close(); break;
         }
     }
 
-    public static Content? Pick(Song song, double t, Options o)
+    private const double Intro = 4500, Anticipation = 700;
+
+    /// <param name="keep">No esconderla en los silencios: el usuario la está usando.</param>
+    public static Content? Pick(Song song, double t, Options o, bool keep = false)
     {
         if (song.Lines.Count == 0 && !o.TitleFallback) return null;
         var (line, behind) = o.SecondVoice ? song.Pair(t) : (song.At(t), null);
-        if (line == null) return new Content(song.Title, "", song.Artist, "", null, song.Japanese, null, "");
+        if (line == null && o.HideInSilence && !keep && song.Lines.Count > 0 && t > Intro)
+        {
+            // Vuelve un momento antes de que canten.
+            line = song.Next(t);
+            if (line == null || line.Start - t > Anticipation) return null;
+        }
+        if (line == null) return new Content(song.Title, "", o.Mini ? "" : song.Artist, "", null, song.Japanese, null, "");
+        if (o.Mini) behind = null;
         return Describe(song, line, o) with { Behind = behind == null ? null : Describe(song, behind, o) };
     }
 
     private static Content Describe(Song song, Line line, Options o)
     {
-        var romaji = o.Romaji ? line.Romaji : "";
-        var translation = o.Translation ? line.Translation : "";
+        var romaji = o.Romaji && !o.Mini ? line.Romaji : "";
+        var translation = o.Translation && !o.Mini ? line.Translation : "";
+        if (o.HideChinese && !Lang.Code.StartsWith("zh") && Song.IsChinese(translation)) translation = "";
         var voice = o.Voices ? line.Voice : null;
         var name = voice != null && o.VoiceNames && line.VoiceStarts ? voice.Name : "";
+        if (romaji != "" && o.RomajiBySyllable && line.Pieces.Count > 0)
+            return new(line.Text, "", translation, "", line, song.Japanese, voice, name) { Reading = line.Pieces, ReadingAbove = o.RomajiAbove };
         return o.RomajiAbove ? new(line.Text, romaji, translation, "", line, song.Japanese, voice, name)
             : new(line.Text, "", romaji, translation, line, song.Japanese, voice, name);
     }

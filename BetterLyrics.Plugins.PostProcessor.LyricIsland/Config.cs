@@ -25,6 +25,13 @@ public sealed class Config : PluginConfigBase
     [SettingChoice("Encima del japonés", "Debajo del japonés")]
     public string RomajiPosition { get => Lang.Canonical(Get("Encima del japonés")); set => Set(value); }
 
+    public bool RomajiBySyllable { get => Get(true); set => Set(value); }
+
+    public bool HideChinese { get => Get(true); set => Set(value); }
+
+    [SettingChoice("Negro", "Carátula")]
+    public string Backdrop { get => Lang.Canonical(Get("Negro")); set => Set(value); }
+
     [SettingChoice("Derecha", "Izquierda", "Oculta")]
     public string Cover { get => Lang.Canonical(Get("Derecha")); set => Set(value); }
 
@@ -48,6 +55,8 @@ public sealed class Config : PluginConfigBase
     [Range(300, 5000)]
     public int GlowMs { get => Get(1000); set => Set(value); }
 
+    public bool Mini { get => Get(false); set => Set(value); }
+
     [Range(50, 250)]
     public int Scale { get => Get(100); set => Set(value); }
 
@@ -66,20 +75,30 @@ public sealed class Config : PluginConfigBase
     [Range(20, 100)]
     public int BackgroundOpacity { get => Get(100); set => Set(value); }
 
-    public bool PreciseSync { get => Get(false); set => Set(value); }
+    public bool AutoOffset { get => Get(true); set => Set(value); }
 
     [Range(-5000, 5000)]
     public int OffsetMs { get => Get(0); set => Set(value); }
 
     public bool HideWhenPaused { get => Get(true); set => Set(value); }
 
+    public bool HideInSilence { get => Get(false); set => Set(value); }
+
     public bool HideInFullscreen { get => Get(true); set => Set(value); }
 
     public bool ShowTitleWithoutLyrics { get => Get(true); set => Set(value); }
 
+    [SettingChoice("Con todas", "Solo con estas", "Con todas menos estas")]
+    public string AppMode { get => Lang.Canonical(Get("Con todas")); set => Set(value); }
+
+    public string Apps { get => Get(""); set => Set(value); }
+
     public string JapaneseFont { get => Get(""); set => Set(value); }
 
     public string LatinFont { get => Get(""); set => Set(value); }
+
+    /// <summary>El aviso del desfase de Apple Music ya se ha enseñado. No es un ajuste: <see cref="Plugin"/> lo quita de la lista.</summary>
+    public bool OffsetNoticeShown { get => Get(false); set => Set(value); }
 
     internal Options Snapshot() => new()
     {
@@ -90,7 +109,9 @@ public sealed class Config : PluginConfigBase
         CoverLeft = Cover == "Izquierda", CoverHidden = Cover == "Oculta",
         Scale = Math.Clamp(Scale, 50, 250) / 100f, MaxWidth = Math.Clamp(MaxWidth, 300, 2400),
         MarginTop = MarginTop, OffsetX = OffsetX, Monitor = Monitor,
-        BackgroundAlpha = Math.Clamp(BackgroundOpacity, 20, 100) * 255 / 100, OffsetMs = OffsetMs, Precise = PreciseSync,
+        BackgroundAlpha = Math.Clamp(BackgroundOpacity, 20, 100) * 255 / 100, OffsetMs = OffsetMs, AutoOffset = AutoOffset, OffsetNoticeShown = OffsetNoticeShown,
+        RomajiBySyllable = RomajiBySyllable, HideChinese = HideChinese, CoverBackdrop = Backdrop == "Carátula", Mini = Mini, HideInSilence = HideInSilence,
+        AppMode = AppMode == "Solo con estas" ? 1 : AppMode == "Con todas menos estas" ? 2 : 0, Apps = string.Join(",", AppList.Split(Apps)),
         HidePaused = HideWhenPaused, HideFullscreen = HideInFullscreen, TitleFallback = ShowTitleWithoutLyrics,
         JapaneseFont = JapaneseFont.Trim(), LatinFont = LatinFont.Trim()
     };
@@ -103,6 +124,10 @@ public sealed record Options
     public int GlowMs = 1000;
     public float Scale = 1, MaxWidth = 900;
     public int MarginTop = 12, OffsetX, Monitor, BackgroundAlpha = 255, OffsetMs;
-    public bool Precise, HidePaused = true, HideFullscreen = true, TitleFallback = true;
+    public bool AutoOffset = true, OffsetNoticeShown, RomajiBySyllable = true, HideChinese = true, CoverBackdrop, Mini, HideInSilence;
+    /// <summary>0: con todas las aplicaciones; 1: solo con las de la lista; 2: con todas menos esas.</summary>
+    public int AppMode;
+    public string Apps = "";
+    public bool HidePaused = true, HideFullscreen = true, TitleFallback = true;
     public string JapaneseFont = "", LatinFont = "";
 }

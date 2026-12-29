@@ -8,7 +8,7 @@ namespace LyricIsland;
 /// Lee la canción, la posición y la letra que ya gestiona BetterLyrics. El SDK no expone la posición,
 /// así que se accede por reflexión a IGsmtcService. Si una versión futura lo cambia, solo hay que tocar esta clase.
 /// </summary>
-public sealed class HostBridge(SynchronizationContext? ui, Action<string> info, Action<string, Exception?> error) : IDisposable
+public sealed class HostBridge(SynchronizationContext? ui, Action<string> info, Action<string, Exception?> error)
 {
     private const BindingFlags Flags = BindingFlags.Public | BindingFlags.Instance;
     private volatile object? _service;
@@ -28,69 +28,59 @@ public sealed class HostBridge(SynchronizationContext? ui, Action<string> info, 
     public bool Playing { get; private set; }
     public byte[]? Cover { get; private set; }
     /// <summary>Posición en ms con los desfases de BetterLyrics aplicados.</summary>
-    public double Position => _effective + _offset;
-    public double RawPosition => _effective;
+    public double Position => RawPosition + _offset;
+    /// <summary>Por dónde va la canción, sin el desfase de la letra.</summary>
+    public double RawPosition => _position + AppliedOffset;
 
-    /// <summary>Usar el reloj de precisión cuando suena Apple Music.</summary>
-    public bool Precise { get; set; }
-    /// <summary>Texto breve con el estado de la sincronía.</summary>
-    public string SyncInfo { get; private set; } = "";
+    /// <summary>
+    /// Desfase que BetterLyrics trae de serie para Apple Music, y el que de verdad le hace falta: Windows recibe
+    /// su posición alrededor de segundo y medio tarde.
+    /// </summary>
+    public const int DefaultAppleOffset = 1000, MeasuredAppleOffset = 1500;
 
-    private PreciseClock? _clock;
-    private double _effective;
-    private readonly Anchor _anchor = new();
-    private bool _anchored;
-    private bool _locked, _wasPlaying;
+    /// <summary>Corregir el desfase de serie de Apple Music. Si el usuario ha puesto otro, siempre vale el suyo.</summary>
+    public bool AutoOffset { get; set; }
+    /// <summary>La corrección se está usando en este momento.</summary>
+    public bool AutoApplied => AutoOffset && _apple && _playerOffset == DefaultAppleOffset;
+    private double AppliedOffset => AutoApplied ? MeasuredAppleOffset : _playerOffset;
 
-    public void Dispose() => _clock?.Dispose();
+    /// <summary>Desfase guardado en BetterLyrics para esta canción (ms).</summary>
+    public double SongOffset => _offset;
 
-    // «reported» es la posición que lleva BetterLyrics y «playerOffset», el desfase que el usuario tiene puesto en BetterLyrics.
-    // Sin sincronía precisa la isla va exactamente con esa suma, igual que las ventanas de BetterLyrics.
-    private void Fuse(double reported, double playerOffset, bool apple, bool songChanged, double elapsed)
+    /// <summary>Cambia el desfase de esta canción en BetterLyrics, así que también se corrigen sus ventanas.</summary>
+    public void ChangeSongOffset(double delta)
     {
-        var precise = Precise && apple;
-        if (precise) _clock ??= new PreciseClock(info);
-        if (_clock != null)
+        var (info, result, offsets) = (_lastInfo, _lastResult, _offsets);
+        if (info == null || offsets == null) return;
+        var value = (int)Math.Clamp(_offset + delta, -5000, 5000);
+        _offset = value;
+        OnHost("Could not save the offset of the song.", () =>
         {
-            _clock.Active = precise && Playing;
-            _clock.Duration = Duration;
-            if (songChanged || Playing != _wasPlaying) _clock.Reset();
-        }
-        if (songChanged) _anchored = false;
-        if (songChanged || !precise) _locked = false;
-        _wasPlaying = Playing;
-        if (Playing) _effective += elapsed;
+            offsets.GetType().GetMethod("SetOffset")!.Invoke(offsets, [info, Get(result, "ProviderIfFound"), value]);
+            _nextOffsetRead = 0;
+        });
+    }
 
-        var estimate = reported + playerOffset;
-        if (precise && Playing && _clock != null && _clock.TryGet(out var offset, out var error, out var count))
+    /// <summary>Guarda en BetterLyrics el desfase corregido de Apple Music, para que sus ventanas vayan igual que la isla.</summary>
+    public void ApplyOffsetToHost()
+    {
+        if (!AutoApplied || Get(_service, "CurrentMediaSourceProviderInfo") is not { } source) return;
+        OnHost("Could not save the offset of Apple Music.", () =>
         {
-            // El contador de Apple Music es regular, pero va por detrás del sonido: cuánto, lo dice el reloj de BetterLyrics.
-            var counter = PreciseClock.Now + offset;
-            if (!_anchored && count >= 3 && _clean) _anchored = _anchor.Add(reported - counter);
-            // Solo hace falta corregir tras un salto o al empezar a medias, que es cuando BetterLyrics se descoloca.
-            var target = _clean ? estimate : counter + _anchor.Value + playerOffset;
-            if (count >= 3 && _anchor.Count > 0 && Math.Abs(target - estimate) < 2500)
-            {
-                var difference = target - _effective;
-                // Las correcciones pequeñas se reparten en el tiempo para que no se vean saltos.
-                if (Math.Abs(difference) > 600) _effective = target;
-                else _effective += difference * (1 - Math.Exp(-elapsed / 250));
-                _locked = true;
-                SyncInfo = $"{Lang.T("sync")}: Apple Music, ±{Math.Ceiling(error / 5) * 5:0} ms";
-                return;
-            }
-            if (!_locked) _effective = estimate;
-            SyncInfo = $"{Lang.T("sync")}: {Lang.T("sync.adjusting")}";
-            return;
-        }
+            source.GetType().GetProperty("PositionOffset")!.SetValue(source, MeasuredAppleOffset);
+            _nextOffsetRead = 0;
+        });
+    }
 
-        // Sin la ventana a la vista se sigue contando desde la última medida buena; solo se corrige si hubo un salto claro.
-        if (!_locked || Math.Abs(estimate - _effective) > 1800)
+    // Los cambios se hacen en el hilo de la interfaz de BetterLyrics, como si los hiciera el usuario.
+    private void OnHost(string failure, Action action)
+    {
+        void Run(object? _)
         {
-            _effective = estimate;
-            _locked = false;
+            try { action(); }
+            catch (Exception e) { error(failure, e); }
         }
-        SyncInfo = $"{Lang.T("sync")}: " + (_locked ? Lang.T("sync.held") : precise ? Lang.T("sync.rough") : "BetterLyrics");
+        if (ui != null) ui.Post(Run, null); else Run(null);
     }
 
     public double Duration { get; private set; }
@@ -124,16 +114,11 @@ public sealed class HostBridge(SynchronizationContext? ui, Action<string> info, 
     private long _seekUntil;
     private int _seekId;
     private bool _apple;
-    /// <summary>La canción se sigue desde su principio, sin saltos: entonces el reloj de BetterLyrics clava el sonido.</summary>
-    private bool _clean;
 
     public void Seek(double ms)
     {
-        // «ms» es el punto elegido en la barra: los desfases se suman después, como en BetterLyrics.
-        _position = ms;
-        _effective = ms + _playerOffset;
-        _clean = false;
-        _clock?.Reset();
+        // «ms» es por dónde irá el sonido; el reproductor informará con su retraso de siempre.
+        _position = ms - AppliedOffset;
         if (!_apple)
         {
             _snaps = 2;
@@ -166,7 +151,7 @@ public sealed class HostBridge(SynchronizationContext? ui, Action<string> info, 
         CoInitializeEx(0, 0);
         try
         {
-            using var player = new AppleMusicTimer();
+            using var player = new AppleMusicSeek();
             return player.Seek(ms, duration);
         }
         finally { CoUninitialize(); }
@@ -183,10 +168,9 @@ public sealed class HostBridge(SynchronizationContext? ui, Action<string> info, 
         Volatile.Write(ref _seekUntil, 0);
         if (now < until) return false; // ya coinciden
         // No ha llegado a moverse: se vuelve a donde va de verdad la canción.
-        _seekFailed = _locked = false;
+        _seekFailed = false;
         _snaps = 1;
         _hostPosition = double.NaN;
-        _clock?.Reset();
         return false;
     }
 
@@ -275,10 +259,9 @@ public sealed class HostBridge(SynchronizationContext? ui, Action<string> info, 
         {
             _nextOffsetRead = now + Stopwatch.Frequency / 2;
             _playerOffset = Num(source, "PositionOffset");
-            _offset = SongOffset(info, result);
+            _offset = ReadSongOffset(info, result);
         }
 
-        var elapsed = _tick == 0 ? 0 : (now - _tick) * 1000.0 / Stopwatch.Frequency;
         if (Playing && _tick != 0) _position += (now - _tick) * 1000.0 / Stopwatch.Frequency;
         _tick = now;
         var host = ((TimeSpan)Get(service, "CurrentPosition")!).TotalMilliseconds;
@@ -288,20 +271,19 @@ public sealed class HostBridge(SynchronizationContext? ui, Action<string> info, 
         {
             _hostPosition = host;
             _snaps = newSong ? 0 : 1;
-            if (newSong) { _position = 0; _clean = true; }
+            if (newSong) _position = 0;
         }
         _apple = Str(info, "PlayerId").Contains("AppleMusic", StringComparison.OrdinalIgnoreCase);
-        if (!Seeking(host + _playerOffset, now) && host != _hostPosition)
+        if (!Seeking(host, now) && host != _hostPosition)
         {
             // Mismo criterio que BetterLyrics: solo se corrige si la diferencia supera el umbral del reproductor.
-            if (_snaps > 0 || Math.Abs(host - _position) >= Num(source, "TimelineSyncThreshold")) { _position = host; _clean = false; }
+            if (_snaps > 0 || Math.Abs(host - _position) >= Num(source, "TimelineSyncThreshold")) _position = host;
             if (_snaps > 0) _snaps--;
             _hostPosition = host;
         }
-        Fuse(_position, _playerOffset, _apple, changed, elapsed);
     }
 
-    private double SongOffset(object? info, object? result)
+    private double ReadSongOffset(object? info, object? result)
     {
         if (_offsets == null || _songOffset == null || info == null) return 0;
         try { return Convert.ToDouble(_songOffset.Invoke(_offsets, [info, Get(result, "ProviderIfFound")])); }
@@ -371,27 +353,4 @@ public sealed class HostBridge(SynchronizationContext? ui, Action<string> info, 
 
     private static string Str(object? o, string name) => Get(o, name) as string ?? "";
     private static double Num(object? o, string name) => Get(o, name) is { } v ? Convert.ToDouble(v) : 0;
-}
-
-/// <summary>
-/// Retraso del contador de Apple Music respecto al reloj de BetterLyrics. Se toma una medida en cada canción escuchada
-/// desde el principio y vale la mediana. Sirve para recolocarse después de un salto.
-/// </summary>
-public sealed class Anchor
-{
-    private readonly Queue<double> _songs = new();
-
-    public int Count => _songs.Count;
-    public double Value { get; private set; }
-
-    /// <summary>Devuelve si la medida es creíble.</summary>
-    public bool Add(double lag)
-    {
-        if (!double.IsFinite(lag) || Math.Abs(lag) > 4000) return false;
-        _songs.Enqueue(lag);
-        if (_songs.Count > 9) _songs.Dequeue();
-        var sorted = _songs.Order().ToArray();
-        Value = (sorted[(sorted.Length - 1) / 2] + sorted[sorted.Length / 2]) / 2;
-        return true;
-    }
 }
