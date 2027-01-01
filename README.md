@@ -12,7 +12,7 @@
 ![Languages](https://img.shields.io/badge/Languages-10-c4708c?style=flat-square)
 ![License](https://img.shields.io/badge/License-GPL--3.0-2ea44f?style=flat-square)
 
-[🇬🇧 English](#english) · [🇪🇸 Español](#espanol) · [⬇️ Download / Descargar](https://github.com/synakuno/lyric-island/releases/latest) · [📱 Android](#android)
+[🇬🇧 English](#english) · [🇪🇸 Español](#espanol) · [⬇️ Download / Descargar](https://github.com/synakuno/lyric-island/releases/latest) · [⚓ Lyric Harbor](https://github.com/synakuno/lyric-harbor) · [📱 Android](#android)
 
 <sub>The song, lyrics, artists, and cover art in the pictures are entirely fictional. · La canción, la letra, los artistas y la portada de las imágenes son ficticios.</sub>
 
@@ -33,7 +33,7 @@ Lyric Island shows the lyrics of whatever is playing in a floating island that s
 
 > ⚠️ **Unofficial beta project.** It is not affiliated with BetterLyrics or Apple, and it has been tested on a small group of computers.
 
-**Contents:** [New in 0.10.0](#new) · [Features](#features) · [Pictures](#pictures) · [Android](#android) · [Installation](#installation) · [Usage](#usage) · [Lyrics early or late](#sync) · [`.ttml` lyrics](#ttml) · [Limitations](#limitations) · [Privacy](#privacy) · [Bugs and suggestions](#bugs) · [Building](#building) · [Credits](#credits)
+**Contents:** [New in 0.10.0](#new) · [Features](#features) · [Pictures](#pictures) · [More lyrics](#harbor) · [Android](#android) · [Installation](#installation) · [Usage](#usage) · [Lyrics early or late](#sync) · [`.ttml` lyrics](#ttml) · [Limitations](#limitations) · [Privacy](#privacy) · [Bugs and suggestions](#bugs) · [Building](#building) · [Credits](#credits)
 
 <a name="new"></a>
 
@@ -116,6 +116,20 @@ Everything that has changed is in the [notes of the release](https://github.com/
 
 <sub>Pictures made with the island's own drawing engine. Fonts may differ on your computer.</sub>
 
+<a name="harbor"></a>
+
+### ⚓ Want better lyrics?
+
+<div align="center">
+
+<a href="https://github.com/synakuno/lyric-harbor"><img src="https://raw.githubusercontent.com/synakuno/lyric-harbor/main/docs/combine-en.png" width="640" alt="Lyric Harbor puts together the words of one source, the romaji of another, and the translation of a third" /></a>
+
+</div>
+
+**[Lyric Harbor](https://github.com/synakuno/lyric-harbor)** is my other BetterLyrics plugin. It looks for the lyrics in several sources at once and puts the best of each together: the words and timing of one, with the romaji and translation of others. It finds them and the island displays them, but each works without the other.
+
+[⬇️ Download Lyric Harbor](https://github.com/synakuno/lyric-harbor/releases/latest) · [See everything it includes](https://github.com/synakuno/lyric-harbor#english)
+
 <a name="android"></a>
 
 ### 📱 Want to use it on Android?
@@ -186,7 +200,7 @@ It works with any lyrics BetterLyrics loads, but syllable-synced `.ttml` files l
 - A line fully in parentheses that plays at the same time as another.
 - Two lines by different singers (`ttm:agent`) that overlap for much of the verse.
 
-If you want lyrics with Spanish translations, I keep an archive at [`ttml-archive-es`](https://github.com/synakuno/ttml-archive-es).
+If you want lyrics with Spanish translations, I keep an archive at [`ttml-archive-es`](https://github.com/synakuno/ttml-archive-es). [Lyric Harbor](#harbor) loads it by itself.
 
 <a name="limitations"></a>
 
@@ -226,7 +240,7 @@ Lyric Island muestra la letra de lo que suena en una isla flotante, siempre a la
 
 > ⚠️ **Proyecto no oficial y en beta.** No está afiliado a BetterLyrics ni a Apple, y se ha probado en un grupo reducido de equipos.
 
-**Contenido:** [Novedades de la 0.10.0](#novedades) · [Qué hace](#funciones) · [Imágenes](#imagenes) · [Android](#android-es) · [Instalación](#instalacion) · [Uso](#uso) · [Letra adelantada o atrasada](#desfase) · [Letras `.ttml`](#ttml-es) · [Limitaciones](#limitaciones) · [Privacidad](#privacidad) · [Errores y sugerencias](#errores) · [Compilar](#building) · [Créditos](#credits)
+**Contenido:** [Novedades de la 0.10.0](#novedades) · [Qué hace](#funciones) · [Imágenes](#imagenes) · [Más letras](#harbor-es) · [Android](#android-es) · [Instalación](#instalacion) · [Uso](#uso) · [Letra adelantada o atrasada](#desfase) · [Letras `.ttml`](#ttml-es) · [Limitaciones](#limitaciones) · [Privacidad](#privacidad) · [Errores y sugerencias](#errores) · [Compilar](#building) · [Créditos](#credits)
 
 <a name="novedades"></a>
 
@@ -309,6 +323,20 @@ Todos los cambios están en las [notas de la versión](https://github.com/synaku
 
 <sub>Imágenes hechas con el propio motor de dibujo de la isla. En tu equipo, la fuente puede variar.</sub>
 
+<a name="harbor-es"></a>
+
+### ⚓ ¿Quieres mejores letras?
+
+<div align="center">
+
+<a href="https://github.com/synakuno/lyric-harbor"><img src="https://raw.githubusercontent.com/synakuno/lyric-harbor/main/docs/combine-es.png" width="640" alt="Lyric Harbor junta la letra de una fuente, el romaji de otra y la traducción de una tercera" /></a>
+
+</div>
+
+**[Lyric Harbor](https://github.com/synakuno/lyric-harbor)** es mi otro plugin para BetterLyrics. Busca la letra en varias fuentes a la vez y junta lo mejor de cada una: la letra y los tiempos de una, con el romaji y la traducción de otras. Él la busca y la isla la enseña, pero cada uno funciona sin el otro.
+
+[⬇️ Descargar Lyric Harbor](https://github.com/synakuno/lyric-harbor/releases/latest) · [Ver todo lo que incluye](https://github.com/synakuno/lyric-harbor#espanol)
+
 <a name="android-es"></a>
 
 ### 📱 ¿Quieres usarlo en Android?
@@ -379,7 +407,7 @@ Funciona con cualquier letra que cargue BetterLyrics, pero luce más con archivo
 - Una línea entera entre paréntesis que suene a la vez que otra.
 - Dos líneas de cantantes distintos (`ttm:agent`) que se solapen durante buena parte del verso.
 
-Si buscas letras con traducción al castellano, tengo un archivo en [`ttml-archive-es`](https://github.com/synakuno/ttml-archive-es).
+Si buscas letras con traducción al castellano, tengo un archivo en [`ttml-archive-es`](https://github.com/synakuno/ttml-archive-es). [Lyric Harbor](#harbor-es) lo carga solo.
 
 <a name="limitaciones"></a>
 
